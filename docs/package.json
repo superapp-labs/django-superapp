@@ -12,7 +12,7 @@
     "@vercel/og": "^0.5.0",
     "clsx": "^2.0.0",
     "framer-motion": "^10.0.0",
-    "next": "^13.5.6",
+    "next": "13.5.9",
     "nextra": "latest",
     "nextra-theme-docs": "latest",
     "react": "^18.2.0",
@@ -29,5 +29,17 @@
     "tailwindcss": "^3.3.3",
     "typescript": "5.4.5"
   },
-  "packageManager": "yarn@1.22.22"
+  "packageManager": "yarn@1.22.22",
+  "resolutions": {
+    "glob": "^10.5.0",
+    "mermaid": "^10.9.3",
+    "tar-fs": "^3.1.1",
+    "braces": "^3.0.3",
+    "minimatch": "^9.0.7",
+    "svgo": "^3.3.3",
+    "flatted": "^3.4.2",
+    "lodash-es": "^4.18.0",
+    "cross-spawn": "^7.0.5",
+    "@babel/plugin-transform-modules-systemjs": "^7.29.4"
+  }
 }
