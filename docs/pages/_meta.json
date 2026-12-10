@@ -1,55 +1,49 @@
 {
-  "index": {
-    "title": "Getting Started"
+  "index": "Introduction",
+  "how-it-works": "How it works",
+  "-- Guide": {
+    "type": "separator",
+    "title": "Guide"
   },
-  "how-it-works": {
-    "title": "How it works?"
+  "create-a-project": "Create a project",
+  "add-apps": "Add apps",
+  "build-an-app": "Build your own app",
+  "app-guidelines": "Building a good app",
+  "update-from-templates": "Update from templates",
+  "contribute-back": "Contribute back",
+  "django-tutorials": "Django how-tos",
+  "-- Apps": {
+    "type": "separator",
+    "title": "Apps"
   },
-  "projects": {
-    "title": "Projects",
-    "type": "separator"
+  "admin-portal": "Admin portal",
+  "authentication": "Authentication",
+  "celery-tasks": "Celery tasks",
+  "-- Reference": {
+    "type": "separator",
+    "title": "Reference"
   },
-  "apps": {
-    "title": "Apps",
-    "type": "separator"
-  },
-  "community-projects": {
-    "title": "Community Projects",
-    "type": "separator"
-  },
-  "community-apps": {
-    "title": "Community Apps",
-    "type": "separator"
-  },
-  "django-tutorials": {
-    "title": "Django Tutorials",
-    "type": "separator"
-  },
+  "cli": "CLI",
   "-- More": {
     "type": "separator",
     "title": "More"
   },
   "pypi-link": {
-    "title": "PyPi Package ↗",
+    "title": "PyPI package ↗",
     "href": "https://pypi.org/project/django-superapp/",
     "newWindow": true
   },
-  "-- Support": {
-    "type": "separator",
-    "title": "Support"
-  },
   "ask-a-question": {
-    "title": "Submit your question",
-    "href": "https://github.com/django-superapp/django-superapp/discussions/new?category=q-a",
+    "title": "Ask a question ↗",
+    "href": "https://github.com/superapp-labs/django-superapp/discussions/new?category=q-a",
     "newWindow": true
   },
-
   "404": {
     "type": "page",
+    "display": "hidden",
     "theme": {
       "timestamp": false,
       "typesetting": "article"
     }
   }
 }
-

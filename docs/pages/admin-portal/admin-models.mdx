@@ -1,0 +1,39 @@
+---
+description: Register a model on the admin portal with SuperAppModelAdmin and superapp_admin_site, with list columns, search and autocomplete.
+---
+
+# Admin models
+
+Register models on the admin portal's site, `superapp_admin_site`, with `SuperAppModelAdmin` as the base class (an
+unfold `ModelAdmin` with import/export and the portal's widgets). Models registered on Django's default `admin.site`
+don't show up in the portal.
+
+```py filename="superapp/apps/<app>/admin/comment.py"
+from django.contrib import admin
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.<app>.models import Comment
+
+
+@admin.register(Comment, site=superapp_admin_site)
+class CommentAdmin(SuperAppModelAdmin):
+    list_display = ["author", "created_at"]
+    search_fields = ["author__email", "text"]
+    autocomplete_fields = ["author"]
+```
+
+```py filename="superapp/apps/<app>/admin/__init__.py"
+from .comment import CommentAdmin
+
+__all__ = ["CommentAdmin"]
+```
+
+- `autocomplete_fields` for every `ForeignKey` and `ManyToManyField`: a plain select loads every row. The related
+  model's admin needs `search_fields`.
+- Fields holding credentials go in `secret_fields` (masked input), in admin portal versions that have it.
+- Add a [sidebar entry](/admin-portal/sidebar-navigation) so people can find the model.
+
+## Useful resources
+
+- [Unfold ModelAdmin options](https://unfoldadmin.com/docs/configuration/modeladmin/)

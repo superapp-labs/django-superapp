@@ -4,7 +4,10 @@
   "license": "MIT",
   "private": true,
   "scripts": {
+    "llms": "node scripts/generate-llms.mjs",
+    "prebuild": "node scripts/generate-llms.mjs",
     "build": "next build",
+    "predev": "node scripts/generate-llms.mjs",
     "dev": "next",
     "start": "next start"
   },

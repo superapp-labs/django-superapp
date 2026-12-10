@@ -1,0 +1,79 @@
+---
+description: Configure the admin portal from the project's settings (site name, unfold options) instead of editing the app's copy.
+---
+
+# Configuration
+
+The admin portal builds django-unfold's `UNFOLD` setting in its own `settings.py`. Don't edit that file in your copy:
+every edit conflicts with the next update. Configure it from the project instead.
+
+## Site name
+
+Recent versions read `SUPERAPP_SITE_NAME` for the admin header and browser title. Set it in `.env` (the default project
+reads it there) or in `superapp/settings.py`, before `extend_superapp_settings(...)` runs:
+
+```py filename="superapp/settings.py"
+SUPERAPP_SITE_NAME = _("Acme")
+```
+
+## Other unfold options
+
+The admin portal replaces `UNFOLD` when it loads, so change single keys afterwards, at the end of the project's
+settings:
+
+```py filename="superapp/settings.py"
+extend_superapp_settings(main_settings=globals(), superapp_apps=superapp_apps)
+
+UNFOLD["SITE_SYMBOL"] = "storefront"  # icon from https://fonts.google.com/icons
+UNFOLD["COLORS"]["primary"] = {
+    "50": "#f0fdf4",
+    # ... "100" to "950"
+}
+UNFOLD["SITE_LOGO"] = {
+    "light": lambda request: static("images/logo-light.svg"),
+    "dark": lambda request: static("images/logo-dark.svg"),
+}
+```
+
+Sidebar entries don't go here: each app adds its own, see [Sidebar navigation](/admin-portal/sidebar-navigation).
+
+If an option you need can only be changed by editing the app, add a setting to the template and
+[contribute it back](/contribute-back).
+
+## Content Security Policy
+
+Every admin page runs Alpine's CSP build, which evaluates no code, and loads no inline script without the request's
+nonce. With neither `SECURE_CSP` nor `SECURE_CSP_REPORT_ONLY` set, the admin portal enforces its strict policy
+(`strict_csp()`): scripts only from the site, the S3 bucket of the `AWS_*` settings or with the nonce; no inline
+handlers and no `'unsafe-eval'`. The default project sets the same policy itself.
+
+- An inline script in a template needs `nonce="{{ csp_nonce }}"`; better, put it in a static file and pass data with
+  `json_script` or `data-` attributes.
+- Alpine expressions take one expression per attribute and reach no globals (`window`, `document`, `htmx`): put the
+  logic in an `Alpine.data` component. The image build (`make ui-css` too) fails on a template the policy would block
+  and names it.
+- Nothing comes from another host: no CDN, no font service, on any page (GraphiQL and the API docs included), so a
+  project runs without internet access and the policy needs no exception. Put a third-party file (a chart library,
+  a font, a widget) into the app's static folder at an exact version, list it in the app's `vendor.json` (package,
+  version, licence, SHA-256; `vendor.py` checks and refreshes it) and load it with `{% static %}`.
+  `manage.py check` reports a template or static stylesheet of any installed app that loads a script, stylesheet,
+  font or image from another host (`admin_portal.E003`).
+
+## Request body limits
+
+Every request body is measured by its declared length before anything reads it, always: 64 KB without a session
+(sign-in, a second factor), 10 MB signed in. `SUPERAPP_BODY_LIMITS` raises or lowers the limits (only the keys you
+name change):
+
+```py filename="superapp/settings.py"
+SUPERAPP_BODY_LIMITS = {
+    "uploads": [(r"/portal/files/document/import/", 50 * 1024 * 1024)],  # POST paths that take more, signed in
+    "api": [(r"/api/v1/.*", 1024 * 1024)],  # paths without a session (a token or key API) that take more than 64 KB
+}
+```
+
+The graphql app adds `/graphql` to `"api"` with its 10 MB.
+
+## Useful resources
+
+- [Unfold settings](https://unfoldadmin.com/docs/configuration/settings/)

@@ -1,10 +1,15 @@
-import os
-import subprocess
-import shutil
+"""Helpers of the old rsync-based push-template.
 
-import sysrsync
+Deprecated: `django_superapp contribute` replaced that flow, and nothing in the CLI calls these any more. They stay
+for code that imports them and will be removed in a later major release.
+"""
+
+import os
+import shutil
+import subprocess
 
 import click
+import sysrsync
 
 
 def clone_repo(repo_url, target_directory):
@@ -13,7 +18,9 @@ def clone_repo(repo_url, target_directory):
         raise click.ClickException(
             "gh is not installed. Please install it before running this command using `brew install gh`."
         )
-    result = subprocess.run(["gh", "repo", "fork", repo_url, "--clone", target_directory], capture_output=True, text=True)
+    result = subprocess.run(
+        ["gh", "repo", "fork", repo_url, "--clone", target_directory], capture_output=True, text=True
+    )
     if result.returncode != 0:
         raise click.ClickException(f"Failed to fork repository. Error: {result.stderr}")
 
@@ -24,7 +31,9 @@ def create_pr(fork_directory):
         raise click.ClickException(
             "gh is not installed. Please install it before running this command using `brew install gh`."
         )
-    result = subprocess.run(["gh", "pr", "create", "--web", "--fill"], capture_output=True, text=True, cwd=fork_directory)
+    result = subprocess.run(
+        ["gh", "pr", "create", "--web", "--fill"], capture_output=True, text=True, cwd=fork_directory
+    )
     if result.returncode != 0:
         raise click.ClickException(f"Failed to create PR. Error: {result.stderr}")
 
@@ -40,29 +49,17 @@ def sync_directories(src, dst, copier_configuration=None):
     :param copier_configuration: Copier configuration
     """
     if not is_rsync_installed():
-        raise click.ClickException(
-            "rsync is not installed. Please install it before running this command."
-        )
+        raise click.ClickException("rsync is not installed. Please install it before running this command.")
 
     options = [
-        '-av',
-        '--delete',
+        "-av",
+        "--delete",
     ]
-    copier_excludes = (
-        copier_configuration.get('_exclude', []) if copier_configuration else []
-    ) + (
-        copier_configuration.get('_rsync_exclude', []) if copier_configuration else []
+    copier_excludes = (copier_configuration.get("_exclude", []) if copier_configuration else []) + (
+        copier_configuration.get("_rsync_exclude", []) if copier_configuration else []
     )
-    copied_excluded_files = [
-        c
-        for c in copier_excludes
-        if not c.startswith('!')
-    ]
-    copied_included_files = [
-        c
-        for c in copier_excludes
-        if c.startswith('!')
-    ]
+    copied_excluded_files = [c for c in copier_excludes if not c.startswith("!")]
+    copied_included_files = [c for c in copier_excludes if c.startswith("!")]
     for c in copied_included_files:
         options.append(f"--include={c[1:]}")
     sysrsync.run(
@@ -70,13 +67,16 @@ def sync_directories(src, dst, copier_configuration=None):
         destination=dst,
         options=options,
         exclusions=[
-                            ".DS_Store",
-                            "venv",
-                            "superapp_fork",
-                            ".git",
-                            ".copier-answers.yml",
-                            "{{_copier_conf.answers_file}}.jinja",
-                        ] + copied_excluded_files,
+            ".DS_Store",
+            "venv",
+            "superapp_fork",
+            ".git",
+            ".copier-answers.yml",
+            "{{_copier_conf.answers_file}}.jinja",
+            "copier.yml",
+            "copier.yaml",
+        ]
+        + copied_excluded_files,
         verbose=True,
     )
 
@@ -84,7 +84,6 @@ def sync_directories(src, dst, copier_configuration=None):
 def remove_directory_if_exists(directory_path):
     if os.path.exists(directory_path) and os.path.isdir(directory_path):
         shutil.rmtree(directory_path)
-
 
 
 def is_gh_installed():

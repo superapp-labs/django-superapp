@@ -1,0 +1,85 @@
+---
+description: Install the CLI, create a project from the default template with the admin portal and authentication, and start it in Docker.
+---
+
+import { Steps } from 'nextra/components'
+
+# Create a project
+
+You need [pipx](https://pipx.pypa.io), git, and [Docker](https://docs.docker.com/get-docker/) with Compose (the
+project's `Makefile` calls `docker-compose`).
+
+<Steps>
+### Install the CLI
+
+```shell
+pipx install django-superapp
+```
+
+`pipx upgrade django-superapp` updates it later.
+
+### Create the project
+
+```shell
+django_superapp new-project ./my_superapp
+cd my_superapp
+```
+
+This copies the [default project](https://github.com/superapp-labs/django-superapp-default-project). Pass
+`--template <git URL>` to start from another project template. `django_superapp --help` lists every command, and each
+command's `--help` explains its options with examples.
+
+### Add the admin portal and authentication
+
+`add-app` copies an app template into `superapp/apps/<name>`; the name is also the app's Python package. The
+known apps need no template URL:
+
+```shell
+django_superapp add-app admin_portal
+django_superapp add-app authentication
+```
+
+### Commit it
+
+Updates from the templates work on a git repository, so commit the fresh project, including every
+`.copier-answers.yml`. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
+(`type(scope): summary`), the format the templates' changelogs are generated from:
+
+```shell
+git init
+git add -A
+git commit -m "chore: create project from django-superapp templates"
+```
+
+### Configure the environment
+
+```shell
+make setup-sample-env
+```
+
+This copies `.env.example` to `.env` (read by the containers) and `.env.local.example` to `.env.local` (read by the
+Makefile). Set at least `SECRET_KEY` in `.env`. Both files are git-ignored; never commit them.
+
+### Start it
+
+```shell
+make start-docker
+make migrate
+make createsuperuser
+```
+
+### Open the admin
+
+Go to [http://localhost:8080/portal/](http://localhost:8080/portal/) and sign in with the superuser.
+</Steps>
+
+## Next
+
+- [Add more apps](/add-apps), or [build your own](/build-an-app).
+- Later, `django_superapp update --all` brings in newer versions of the project template and the shared apps, and
+  prints their changes and upgrade notes (see [Update from templates](/update-from-templates)).
+- Working with a coding agent? Run `django_superapp docs` (or let the agent's session-start hook run it): it
+  downloads these best practices into `.superapp/docs/`, and the agent reads `.superapp/docs/llms.txt` and the pages
+  it links. See [CLI](/cli#docs).
+- Other management commands run in the web container: `docker-compose exec web python manage.py <command>`. The
+  project's `Makefile` has shortcuts for the common ones.

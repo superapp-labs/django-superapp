@@ -1,0 +1,139 @@
+---
+description: Step-by-step - create your own app with a model, an admin page, a sidebar entry and migrations.
+---
+
+import { Steps } from 'nextra/components'
+
+# Build your own app
+
+This walks through a small `notes` app by hand: one model, shown in the admin portal with a sidebar entry. It assumes
+a project with the [admin portal](/admin-portal/getting-started). [Building a good app](/app-guidelines) explains the
+conventions used here. The quick way to the same layout is `django_superapp add-app notes`, which creates the app
+from the new-app template and prints what to do next.
+
+```text
+superapp/apps/notes/
+├── __init__.py
+├── apps.py
+├── settings.py
+├── models/
+│   ├── __init__.py
+│   └── note.py
+├── admin/
+│   ├── __init__.py
+│   └── note.py
+└── migrations/
+    └── __init__.py
+```
+
+<Steps>
+### Create the package
+
+```shell
+mkdir -p superapp/apps/notes/{models,admin,migrations}
+touch superapp/apps/notes/__init__.py superapp/apps/notes/migrations/__init__.py
+```
+
+```py filename="superapp/apps/notes/apps.py"
+from django.apps import AppConfig
+from django.utils.translation import gettext_lazy as _
+
+
+class NotesConfig(AppConfig):
+    name = "superapp.apps.notes"
+    verbose_name = _("Notes")
+```
+
+### Register it with the project
+
+```py filename="superapp/apps/notes/settings.py"
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.notes"]
+
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+        {
+            "title": _("Notes"),
+            "items": [
+                {
+                    "title": _("Notes"),
+                    "icon": "sticky_note_2",
+                    "link": reverse_lazy("admin:notes_note_changelist"),
+                    "permission": lambda request: request.user.has_perm("notes.view_note"),
+                },
+            ],
+        },
+    ]
+```
+
+The sidebar entry works because `notes` sorts after `admin_portal`, which creates `UNFOLD`.
+
+### Add a model
+
+```py filename="superapp/apps/notes/models/note.py"
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+
+class Note(models.Model):
+    title = models.CharField(_("title"), max_length=200)
+    body = models.TextField(_("body"), blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("note")
+        verbose_name_plural = _("notes")
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+```
+
+```py filename="superapp/apps/notes/models/__init__.py"
+from .note import Note
+
+__all__ = ["Note"]
+```
+
+### Show it in the admin
+
+```py filename="superapp/apps/notes/admin/note.py"
+from django.contrib import admin
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.notes.models import Note
+
+
+@admin.register(Note, site=superapp_admin_site)
+class NoteAdmin(SuperAppModelAdmin):
+    list_display = ["title", "created_at"]
+    search_fields = ["title", "body"]
+```
+
+```py filename="superapp/apps/notes/admin/__init__.py"
+from .note import NoteAdmin
+
+__all__ = ["NoteAdmin"]
+```
+
+### Create and apply the migration
+
+```shell
+make makemigrations
+make migrate
+```
+
+### Try it
+
+Restart the web container (`make start-docker`) and open the admin: the sidebar shows **Notes**.
+</Steps>
+
+## Next
+
+- Add URLs with a [`urls.py` hook](/how-it-works#urlspy-extend_superapp_urlpatterns), or an
+  [admin page](/admin-portal/custom-pages).
+- Read [Building a good app](/app-guidelines) before you share the app with other projects.

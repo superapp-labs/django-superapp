@@ -1,62 +1,61 @@
-import { Steps } from 'nextra/components'
+---
+description: Connect a second database and route an app's models to it with a database router.
+---
 
-# Multi-DB
-This feature allows you to connect to multiple databases and route queries to the correct database based on the model.
+# Multiple databases
 
-## Instructions
-<Steps>
-    ### Configure Databases
-    Add the following to your `settings.py` file:
-    ```py filename="superapp/settings.py"
-    DATABASES = {
-    'default': dj_database_url.config(default=os.environ.get('SUPERAPP_DATABASE_URL')),
-    'database2': dj_database_url.config(default=os.environ.get('SUPERAPP_SECOND_DATABASE_URL')),  # Here it is
-}
-    DATABASE_ROUTERS = ["app.database_routers.DefaultDbRouter"]
-    ```
+Connect a second database and send some models to it with a router.
 
-    ### Create Database Router
-    ```py filename="app/database_routers.py"
-    from app.models import SampleTableDatabase2
+## Configure the database
 
-    # Docs: https://docs.djangoproject.com/en/5.0/topics/db/multi-db/
+The project's `superapp/settings.py` reads the main database from `DATABASE_URL`. An app adds the second one in its
+own `settings.py`, from an environment variable you also add to `.env.example`:
 
-    class DefaultDbRouter(object):
+```py filename="superapp/apps/<app>/settings.py"
+import os
+
+import dj_database_url
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
+    main_settings["DATABASES"]["reporting"] = dj_database_url.parse(os.environ["REPORTING_DATABASE_URL"])
+    main_settings.setdefault("DATABASE_ROUTERS", [])
+    main_settings["DATABASE_ROUTERS"] += ["superapp.apps.<app>.routers.ReportingRouter"]
+```
+
+## Route the models
+
+```py filename="superapp/apps/<app>/routers.py"
+class ReportingRouter:
+    app_label = "<app>"
+
     def db_for_read(self, model, **hints):
-    if model == SampleTableDatabase2:
-    return 'database2'
-    return 'default'
+        return "reporting" if model._meta.app_label == self.app_label else None
 
     def db_for_write(self, model, **hints):
-    if model == SampleTableDatabase2:
-    return 'database2'
-    return 'default'
+        return "reporting" if model._meta.app_label == self.app_label else None
 
     def allow_migrate(self, db, app_label, model_name=None, **hints):
-    return db == 'default'
-    ```
+        if app_label == self.app_label:
+            return False  # tables in the reporting database are managed elsewhere
+        return None
+```
 
-    ### Configure the Models
-    ```py filename="app/models.py"
-    class SampleTableDatabase2(models.Model):
+Returning `None` lets the next router, or the default database, decide.
+
+## Map existing tables
+
+```py filename="superapp/apps/<app>/models/sales_row.py"
+class SalesRow(models.Model):
     name = models.CharField(max_length=1024)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField()
 
     class Meta:
-    db_table = 'sample_table_database2'
-    managed = False
+        db_table = "sales_rows"
+        managed = False
+```
 
-    def __str__(self):
-    return self.name
-    ```
+## Useful resources
 
-    ### Compile Messages
-    ```shell
-    python manage.py compilemessages
-    ```
-</Steps>
-
-### Useful Resources
-
-- [Django Multi DB Routing](https://docs.djangoproject.com/en/5.0/topics/db/multi-db/)
+- [Django multiple databases](https://docs.djangoproject.com/en/5.2/topics/db/multi-db/)

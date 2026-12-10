@@ -1,0 +1,57 @@
+---
+description: The tasks app - Celery workers and beat for background and scheduled work, how to add it and how apps define tasks.
+---
+
+import Image from 'next/image'
+
+# Celery tasks
+
+The tasks app configures [Celery](https://docs.celeryq.dev) for the project: Redis as broker, task results stored in
+the database, schedules managed in the admin portal with django-celery-beat.
+
+<Image src="/assets/docs/celery-tasks/celery-tasks.png" alt="Celery tasks in the admin portal" width={1024} height={1024} className={'mt-3'} />
+
+## Add it
+
+```shell
+django_superapp add-app tasks
+make migrate
+```
+
+- The broker URL comes from `REDIS_BROKER_URL` in `.env`.
+- Workers run as their own containers. Recent project templates start them when `superapp/apps/tasks` exists; for
+  older ones, the app's README has the `worker` and `priority-worker` services to add to `docker-compose.yml`.
+- The project's `superapp/__init__.py` must import the Celery app so `@shared_task` uses it. Recent project templates
+  do this already; otherwise add:
+
+```py filename="superapp/__init__.py"
+from superapp.apps.tasks.celery_entrypoint import celery_app
+
+__all__ = ("celery_app",)
+```
+
+## Define tasks in your app
+
+```py filename="superapp/apps/<app>/tasks/send_reminders.py"
+from celery import shared_task
+
+from superapp.apps.<app>.services.reminders import send_due_reminders
+
+
+@shared_task
+def send_reminders():
+    send_due_reminders()
+```
+
+Export the task from `tasks/__init__.py` so Celery's autodiscovery finds it. Schedule it in the admin portal under the
+periodic tasks. Tasks can run twice (retries, redeliveries), so make them idempotent.
+
+## Settings
+
+The app sets the `CELERY_*` settings in its `settings.py`; change them from the project's settings, not in the copy.
+The README lists what your version sets and the options it reads.
+
+## Useful resources
+
+- [Celery with Django](https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html)
+- [django-celery-beat](https://django-celery-beat.readthedocs.io/en/latest/)

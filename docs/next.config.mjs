@@ -21,33 +21,20 @@ export default withSuperApp({
     // ESLint behaves weirdly in this monorepo.
     ignoreDuringBuilds: true
   },
+  // Pages that moved or were merged in the docs restructure; old links keep working.
   redirects: () => [
-    {
-      source: '/docs/guide/:slug(typescript|latex|tailwind-css|mermaid)',
-      destination: '/docs/guide/advanced/:slug',
-      permanent: true
-    },
-    {
-      source: '/docs/docs-theme/built-ins/:slug(callout|steps|tabs)',
-      destination: '/docs/guide/built-ins/:slug',
-      permanent: true
-    }
+    { source: '/community-projects/basic-project', destination: '/create-a-project', permanent: true },
+    { source: '/projects/publish-a-project-template', destination: '/contribute-back', permanent: true },
+    { source: '/projects/pull-template-changes', destination: '/update-from-templates', permanent: true },
+    { source: '/projects/push-template-changes', destination: '/contribute-back', permanent: true },
+    { source: '/apps/publish-an-app-template', destination: '/contribute-back', permanent: true },
+    { source: '/apps/pull-template-changes', destination: '/update-from-templates', permanent: true },
+    { source: '/apps/push-template-changes', destination: '/contribute-back', permanent: true },
+    { source: '/community-apps/admin-portal/admin-actions/:slug*', destination: '/admin-portal/admin-actions', permanent: true },
+    { source: '/community-apps/celery-tasks/configuration', destination: '/celery-tasks/getting-started', permanent: true },
+    { source: '/community-apps/:app(admin-portal|authentication|celery-tasks)/:slug*', destination: '/:app/:slug*', permanent: true },
+    { source: '/django-tutorials/fields-validation', destination: '/django-tutorials/django-models', permanent: true },
   ],
-  webpack(config) {
-    const allowedSvgRegex = /components\/icons\/.+\.svg$/
-
-    const fileLoaderRule = config.module.rules.find(rule =>
-      rule.test?.test?.('.svg')
-    )
-    fileLoaderRule.exclude = allowedSvgRegex
-
-    config.module.rules.push({
-      test: allowedSvgRegex,
-      use: ['@svgr/webpack']
-    })
-    return config
-  },
-
   images: {
     loader: 'custom',
     loaderFile: './imageLoader.js',

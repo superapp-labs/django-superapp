@@ -1,6 +1,6 @@
 {
-  "how-to-create-a-post-endpoint": "POST View",
-  "django-models": "Django Models",
-  "fields-validation": "Fields Validation",
-  "multi-db": "Multiple Databases"
+  "django-models": "Models",
+  "how-to-create-a-post-endpoint": "POST view",
+  "multi-db": "Multiple databases",
+  "translations": "Translations"
 }

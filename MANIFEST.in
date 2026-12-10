@@ -1,0 +1,3 @@
+include README.md LICENSE.md
+recursive-include src/django_superapp/cli/bundled_docs *.txt
+include src/django_superapp/superapp_templates.json

@@ -38,3 +38,7 @@ yarn-error.log*
 next-env.d.ts
 
 # End of https://www.toptal.com/developers/gitignore/api/nextjs
+
+# generated from pages/ by scripts/generate-llms.mjs (prebuild / predev)
+/public/llms.txt
+/public/llms-full.txt

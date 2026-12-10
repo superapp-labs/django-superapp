@@ -1,0 +1,83 @@
+---
+description: Add admin actions to the admin portal - bulk actions on selected rows, and unfold's list, row and detail actions.
+---
+
+import Image from 'next/image'
+
+# Admin actions
+
+All examples use these imports:
+
+```py filename="superapp/apps/<app>/admin/invoice.py"
+from django.contrib import admin
+from django.shortcuts import redirect
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+from unfold.decorators import action
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.<app>.models import Invoice
+```
+
+Put the work itself in a service (`services/<name>.py`) and keep the action a thin wrapper around it.
+
+## Bulk action on selected rows
+
+<Image src="/assets/docs/admin-portal/default-table-action.png" alt="Bulk action" width={1024} height={1024} className={'mt-3'} />
+
+```py
+@admin.register(Invoice, site=superapp_admin_site)
+class InvoiceAdmin(SuperAppModelAdmin):
+    actions = ["mark_paid"]
+
+    @admin.action(description=_("Mark as paid"))
+    def mark_paid(self, request, queryset):
+        queryset.update(paid=True)
+```
+
+## List action (button above the table)
+
+<Image src="/assets/docs/admin-portal/table-list-action.png" alt="List action" width={1024} height={1024} className={'mt-3'} />
+
+```py
+    actions_list = ["sync_invoices"]
+
+    @action(description=_("Sync invoices"))
+    def sync_invoices(self, request):
+        # ... call a service
+        return redirect(reverse_lazy("admin:<app>_invoice_changelist"))
+```
+
+## Row action (per row)
+
+<Image src="/assets/docs/admin-portal/table-row-action.png" alt="Row action" width={1024} height={1024} className={'mt-3'} />
+
+```py
+    actions_row = ["send_reminder"]
+
+    @action(description=_("Send reminder"))
+    def send_reminder(self, request, object_id):
+        # ... call a service with Invoice.objects.get(pk=object_id)
+        return redirect(reverse_lazy("admin:<app>_invoice_changelist"))
+```
+
+## Detail action (on the change form)
+
+<Image src="/assets/docs/admin-portal/table-detail-action.png" alt="Detail action" width={1024} height={1024} className={'mt-3'} />
+
+```py
+    actions_detail = ["download_pdf"]
+
+    @action(description=_("Download PDF"))
+    def download_pdf(self, request, object_id):
+        # ... call a service
+        return redirect(reverse_lazy("admin:<app>_invoice_change", args=(object_id,)))
+```
+
+Pass `permissions=["<name>"]` to `@action` and add a `has_<name>_permission(self, request)` method to show an action
+only to some users.
+
+## Useful resources
+
+- [Unfold actions](https://unfoldadmin.com/docs/actions/introduction/)

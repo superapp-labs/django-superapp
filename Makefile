@@ -41,7 +41,18 @@ clean-test: ## remove test and coverage artifacts
 release: dist ## package and upload a release
 	. venv/bin/activate && twine upload dist/*
 
-dist: venv/touchfile clean ## builds source and wheel package
+docs-llms: ## regenerate llms.txt / llms-full.txt from docs/pages (docs/public and the copy bundled with the CLI)
+	node docs/scripts/generate-llms.mjs --out docs/public --out src/django_superapp/cli/bundled_docs
+
+lint: venv/touchfile ## ruff check + format check (line length 120, settings in pyproject.toml)
+	. venv/bin/activate && ruff check . && ruff format --check .
+
+test: venv/touchfile ## CLI tests (pytest, no network)
+	. venv/bin/activate && python -m pytest
+
+check: lint test ## everything to run before pushing
+
+dist: venv/touchfile clean docs-llms ## builds source and wheel package
 	. venv/bin/activate && python setup.py sdist
 	. venv/bin/activate && python setup.py bdist_wheel
 	ls -l dist

@@ -359,3 +359,6 @@ pyrightconfig.json
 
 test_project
 my_superapp
+
+# IDE files stay local
+/.idea/

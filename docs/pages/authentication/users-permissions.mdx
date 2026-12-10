@@ -1,0 +1,39 @@
+---
+description: Give users limited admin access with groups and model permissions, and match the sidebar to those permissions.
+---
+
+# Users and permissions
+
+Admin access follows Django's permissions: a user needs **staff status** to sign in to the admin portal, and model
+permissions (`view`, `add`, `change`, `delete`, plus custom ones) to see and edit data. Grant permissions to groups,
+not to single users.
+
+## Give a user limited access
+
+1. In the admin portal, open **Groups** and create a group, for example `support`, with the permissions it needs
+   (for example "Can view invoice").
+2. Open **Users**, create the user, tick **Staff status** and add the user to the group.
+3. The user signs in and sees only the models the group can view.
+
+## Match the sidebar
+
+Sidebar items carry their own `permission` callable, so the sidebar only shows what the user can open:
+
+```py filename="superapp/apps/<app>/settings.py"
+"permission": lambda request: request.user.has_perm("<app>.view_invoice"),
+```
+
+See [Sidebar navigation](/admin-portal/sidebar-navigation). Custom pages check permissions in the view, for example with
+`PermissionRequiredMixin` (see [Custom pages](/admin-portal/custom-pages)).
+
+## List all permissions
+
+```shell
+make list_all_permissions
+```
+
+Permission names have the form `<app_label>.<codename>`, for example `authentication.view_user`.
+
+## Useful resources
+
+- [Django permissions](https://docs.djangoproject.com/en/5.2/topics/auth/default/#permissions-and-authorization)

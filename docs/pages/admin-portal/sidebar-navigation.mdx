@@ -1,0 +1,46 @@
+---
+description: Add sidebar entries to the admin portal from an app's settings.py, with permission callables and admin URL names.
+---
+
+import Image from 'next/image'
+
+# Sidebar navigation
+
+<Image src="/assets/docs/admin-portal/sidebar-navigation.png" alt="Admin portal sidebar" width={512} height={512} className={'mt-3'} />
+
+Each app adds its own entries to `UNFOLD["SIDEBAR"]["navigation"]` in its `settings.py`. Append to the list; the admin
+portal and other apps put their entries there too.
+
+```py filename="superapp/apps/<app>/settings.py"
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
+
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+        {
+            "title": _("Billing"),
+            "items": [
+                {
+                    "title": _("Invoices"),
+                    "icon": "receipt_long",  # https://fonts.google.com/icons
+                    "link": reverse_lazy("admin:<app>_invoice_changelist"),
+                    "permission": lambda request: request.user.has_perm("<app>.view_invoice"),
+                },
+            ],
+        },
+    ]
+```
+
+- Give every item a `permission` callable. Items whose permission returns `False` are hidden, and a group with no
+  visible items disappears.
+- `title` can also be a callable that receives the request.
+- Admin URLs are named `admin:<app_label>_<model>_changelist` (`_add`, `_change`). List them all with
+  `make list_all_urls_patterns`.
+- The app's folder must sort after `admin_portal`: apps load alphabetically, and the admin portal creates `UNFOLD`.
+
+## Useful resources
+
+- [Unfold sidebar settings](https://unfoldadmin.com/docs/configuration/settings/)

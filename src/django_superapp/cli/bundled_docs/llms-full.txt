@@ -1,0 +1,1817 @@
+# Django SuperApp
+
+> django-superapp builds Django projects out of standalone apps. Every feature lives in its own app under `superapp/apps/<app>/`, which plugs itself into the project through its own `settings.py` and `urls.py` hooks. Projects and shared apps (admin portal, authentication, Celery tasks, ...) are created from copier templates with the `django_superapp` CLI and updated from those templates later.
+
+Index: https://django-superapp.bringes.io/llms.txt
+
+# Introduction
+Source: https://django-superapp.bringes.io/
+
+**django-superapp** builds Django projects out of standalone apps. Every feature lives in its own app under
+`superapp/apps/<app>/`, and each app plugs itself into the project through its own `settings.py` and `urls.py`. The
+project itself stays a thin, generic shell.
+
+![Admin portal of a SuperApp project](https://django-superapp.bringes.io/assets/docs/admin-portal/admin-portal.png)
+
+## The pieces
+
+- **The `django_superapp` package**: the settings and URL glue that discovers apps, plus the `django_superapp` CLI.
+- **A project template**: a ready-to-run Django project (Docker, PostgreSQL, Redis, Makefile). The
+  [default project](https://github.com/superapp-labs/django-superapp-default-project) is the usual start.
+- **App templates**: reusable apps such as the admin portal, authentication or Celery tasks. Each one is a
+  [copier](https://copier.readthedocs.io) template, copied into your project and updated from its repository later.
+
+A project looks like this:
+
+```text
+my_superapp/
+├── Makefile, docker-compose.yml, .env.example    # from the project template
+├── .copier-answers.yml                            # which template and version the project came from
+└── superapp/
+    ├── settings.py, urls.py                       # generic; they load the apps
+    └── apps/
+        ├── admin_portal/                          # from an app template
+        │   ├── .copier-answers.yml
+        │   ├── settings.py, urls.py
+        │   └── ...
+        └── my_app/                                # your own app, same layout
+```
+
+## Where to go next
+
+1. [How it works](https://django-superapp.bringes.io/how-it-works): the hooks that connect an app to the project.
+2. [Create a project](https://django-superapp.bringes.io/create-a-project): install the CLI and get a running project.
+3. [Add apps](https://django-superapp.bringes.io/add-apps): add ready-made apps from their templates.
+4. [Build your own app](https://django-superapp.bringes.io/build-an-app), then read [Building a good app](https://django-superapp.bringes.io/app-guidelines).
+5. [Update from templates](https://django-superapp.bringes.io/update-from-templates): pull new versions of the project and its apps.
+6. [Contribute back](https://django-superapp.bringes.io/contribute-back): send fixes to an app template or publish your own.
+
+## Docs for coding agents
+
+The whole site is published as plain text, following the [llms.txt](https://llmstxt.org) convention:
+[/llms.txt](https://django-superapp.bringes.io/llms.txt) lists every page, [/llms-full.txt](https://django-superapp.bringes.io/llms-full.txt) holds all pages in one file. The CLI reads
+the same files: run it in a project (or let your agent's session-start hook do it), then read
+`.superapp/docs/llms.txt` and the pages it links:
+
+```shell
+django_superapp docs        # downloads the latest best practices into .superapp/docs/
+```
+
+See [CLI](https://django-superapp.bringes.io/cli#docs) for the options.
+
+# How it works
+Source: https://django-superapp.bringes.io/how-it-works
+
+The project's `superapp/settings.py` and `superapp/urls.py` don't list any app. At the end of each file, django-superapp
+walks the packages in `superapp/apps/` and calls the hooks each app defines. An app without a hook is skipped.
+
+## Discovery
+
+- Every package (folder with an `__init__.py`) in `superapp/apps/` is an app.
+- Apps load in **alphabetical order** of their folder names. Order matters when one app changes a setting another app
+  created: `admin_portal` creates the `UNFOLD` settings, so apps that add sidebar entries must sort after it.
+- Hooks are plain functions. A missing `settings.py` or `urls.py` is fine; an import error inside one is not hidden.
+
+## `settings.py`: `extend_superapp_settings`
+
+The project calls `extend_superapp_settings(main_settings=globals(), superapp_apps=...)` as the last step of
+`superapp/settings.py`. Each app receives the project's settings as a dict and changes it in place:
+
+File: `superapp/apps/<app>/settings.py`
+
+```py
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
+```
+
+Because the call comes last:
+
+- Values the project sets **before** the call are visible to the apps. Use this for app options such as
+  `SUPERAPP_SITE_NAME`.
+- Values the project sets **after** the call override what the apps set.
+
+## `urls.py`: `extend_superapp_urlpatterns`
+
+The project's `superapp/urls.py` calls `extend_with_superapp_urlpatterns(urlpatterns, superapp_apps)`. Each app adds
+its routes:
+
+File: `superapp/apps/<app>/urls.py`
+
+```py
+from django.urls import path
+
+from superapp.apps.<app>.views import status
+
+
+def extend_superapp_urlpatterns(main_urlpatterns):
+    main_urlpatterns += [
+        path("status/", status, name="status"),
+    ]
+```
+
+## Admin pages: `extend_superapp_admin_urlpatterns`
+
+The [admin portal](https://django-superapp.bringes.io/admin-portal/getting-started) collects a second hook, `extend_superapp_admin_urlpatterns`, when it
+builds the admin site. Entries are mounted inside the admin (under `/portal/`), with its login, sidebar and
+`admin:` URL namespace. See [Custom pages](https://django-superapp.bringes.io/admin-portal/custom-pages).
+
+## Templates and copier
+
+Projects and shared apps are created from [copier](https://copier.readthedocs.io) templates. Copier writes a
+`.copier-answers.yml` next to the copied files:
+
+File: `superapp/apps/admin_portal/.copier-answers.yml`
+
+```yaml
+_commit: v0.0.29
+_src_path: https://github.com/superapp-labs/django-superapp-admin-portal
+```
+
+`_src_path` is the template repository and `_commit` the version the copy matches. Copier uses both to merge newer
+template versions into your copy without losing your changes; see [Update from templates](https://django-superapp.bringes.io/update-from-templates).
+
+# Create a project
+Source: https://django-superapp.bringes.io/create-a-project
+
+You need [pipx](https://pipx.pypa.io), git, and [Docker](https://docs.docker.com/get-docker/) with Compose (the
+project's `Makefile` calls `docker-compose`).
+
+### Install the CLI
+
+```shell
+pipx install django-superapp
+```
+
+`pipx upgrade django-superapp` updates it later.
+
+### Create the project
+
+```shell
+django_superapp new-project ./my_superapp
+cd my_superapp
+```
+
+This copies the [default project](https://github.com/superapp-labs/django-superapp-default-project). Pass
+`--template <git URL>` to start from another project template. `django_superapp --help` lists every command, and each
+command's `--help` explains its options with examples.
+
+### Add the admin portal and authentication
+
+`add-app` copies an app template into `superapp/apps/<name>`; the name is also the app's Python package. The
+known apps need no template URL:
+
+```shell
+django_superapp add-app admin_portal
+django_superapp add-app authentication
+```
+
+### Commit it
+
+Updates from the templates work on a git repository, so commit the fresh project, including every
+`.copier-answers.yml`. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
+(`type(scope): summary`), the format the templates' changelogs are generated from:
+
+```shell
+git init
+git add -A
+git commit -m "chore: create project from django-superapp templates"
+```
+
+### Configure the environment
+
+```shell
+make setup-sample-env
+```
+
+This copies `.env.example` to `.env` (read by the containers) and `.env.local.example` to `.env.local` (read by the
+Makefile). Set at least `SECRET_KEY` in `.env`. Both files are git-ignored; never commit them.
+
+### Start it
+
+```shell
+make start-docker
+make migrate
+make createsuperuser
+```
+
+### Open the admin
+
+Go to [http://localhost:8080/portal/](http://localhost:8080/portal/) and sign in with the superuser.
+
+## Next
+
+- [Add more apps](https://django-superapp.bringes.io/add-apps), or [build your own](https://django-superapp.bringes.io/build-an-app).
+- Later, `django_superapp update --all` brings in newer versions of the project template and the shared apps, and
+  prints their changes and upgrade notes (see [Update from templates](https://django-superapp.bringes.io/update-from-templates)).
+- Working with a coding agent? Run `django_superapp docs` (or let the agent's session-start hook run it): it
+  downloads these best practices into `.superapp/docs/`, and the agent reads `.superapp/docs/llms.txt` and the pages
+  it links. See [CLI](https://django-superapp.bringes.io/cli#docs).
+- Other management commands run in the web container: `docker-compose exec web python manage.py <command>`. The
+  project's `Makefile` has shortcuts for the common ones.
+
+# Add apps
+Source: https://django-superapp.bringes.io/add-apps
+
+Run `add-app` anywhere inside the project. It copies the app template into `superapp/apps/<name>`; the name is the
+app's folder and Python package, which other apps import:
+
+```shell
+django_superapp add-app tasks                                        # a known shared app
+django_superapp add-app billing                                      # a new app of your own
+django_superapp add-app crm --template https://github.com/acme/django-superapp-crm --data use_celery=true
+```
+
+- The apps in the table below are known by name.
+- Any other name creates a new app from the new-app template (the starting point with the conventions from
+  [Building a good app](https://django-superapp.bringes.io/app-guidelines)), with `app_name` set to the name. Afterwards add-app prints the checklist
+  from the new app's README ("After creating this app").
+- `--template` takes any other template (a git URL, `gh:<owner>/<repo>` or a local path), `--version` a tag or
+  branch, and `--data key=value` answers the template's other questions (in a terminal they are asked).
+- The defaults live in the CLI's `superapp_templates.json`; `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app
+  template.
+
+## App templates
+
+| Folder | Template | What it adds |
+|---|---|---|
+| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. |
+| `authentication` | [django-superapp-authentication](https://github.com/superapp-labs/django-superapp-authentication) | Custom user model, groups and permissions, django-allauth login pages. |
+| `tasks` | [django-superapp-tasks](https://github.com/superapp-labs/django-superapp-tasks) | Celery workers and beat, with task results and schedules in the admin. |
+| `backups` | [django-superapp-backups](https://github.com/superapp-labs/django-superapp-backups) | Database and media backups to S3 and restores from the admin. Needs `tasks`. |
+| `graphql` | [django-superapp-graphql](https://github.com/superapp-labs/django-superapp-graphql) | GraphQL API with Strawberry. |
+| `multi_tenant` | [django-superapp-multi-tenant](https://github.com/superapp-labs/django-superapp-multi-tenant) | Tenants with django-multitenant, plus tenant-aware dump and load commands. |
+| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. |
+| `whatsapp` | [django-superapp-whatsapp](https://github.com/superapp-labs/django-superapp-whatsapp) | WhatsApp Business API messages and webhooks. |
+
+More templates live in the [superapp-labs](https://github.com/superapp-labs) organization; each README names the
+folder the app expects. Community templates are announced in
+[GitHub Discussions](https://github.com/superapp-labs/django-superapp/discussions/categories/new-community-apps).
+
+## After adding an app
+
+1. **Read its README.** It lists the settings the app reads and anything it needs from other apps.
+2. **Install its dependencies.** An app lists its Python packages in its own `requirements.txt`; the project's
+   Docker build installs them. Rebuild with `make start-docker`.
+3. **Migrate.** `make migrate` applies the migrations the app ships. Apps whose `superapp.yml` says
+   `migrations: project` ship none, because their models depend on your project (a tenant foreign key, fields that
+   exist only with another app): `add-app` says so, `make makemigrations` creates them, and you commit them with the
+   app. `make makemigrations` again after each update of such an app.
+4. **Configure it through settings, not by editing it.** Set the options the app documents in your project's
+   `superapp/settings.py` (or `.env`), for example `SUPERAPP_SITE_NAME = "Acme"` for the admin portal. Edits inside
+   the app's folder conflict on every update. See [Configure shared apps](https://django-superapp.bringes.io/app-guidelines#configure-through-settings).
+5. **Commit the app with its `.copier-answers.yml`.** Without that file, the app can't be updated from its template.
+
+# Build your own app
+Source: https://django-superapp.bringes.io/build-an-app
+
+This walks through a small `notes` app by hand: one model, shown in the admin portal with a sidebar entry. It assumes
+a project with the [admin portal](https://django-superapp.bringes.io/admin-portal/getting-started). [Building a good app](https://django-superapp.bringes.io/app-guidelines) explains the
+conventions used here. The quick way to the same layout is `django_superapp add-app notes`, which creates the app
+from the new-app template and prints what to do next.
+
+```text
+superapp/apps/notes/
+├── __init__.py
+├── apps.py
+├── settings.py
+├── models/
+│   ├── __init__.py
+│   └── note.py
+├── admin/
+│   ├── __init__.py
+│   └── note.py
+└── migrations/
+    └── __init__.py
+```
+
+### Create the package
+
+```shell
+mkdir -p superapp/apps/notes/{models,admin,migrations}
+touch superapp/apps/notes/__init__.py superapp/apps/notes/migrations/__init__.py
+```
+
+File: `superapp/apps/notes/apps.py`
+
+```py
+from django.apps import AppConfig
+from django.utils.translation import gettext_lazy as _
+
+
+class NotesConfig(AppConfig):
+    name = "superapp.apps.notes"
+    verbose_name = _("Notes")
+```
+
+### Register it with the project
+
+File: `superapp/apps/notes/settings.py`
+
+```py
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.notes"]
+
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+        {
+            "title": _("Notes"),
+            "items": [
+                {
+                    "title": _("Notes"),
+                    "icon": "sticky_note_2",
+                    "link": reverse_lazy("admin:notes_note_changelist"),
+                    "permission": lambda request: request.user.has_perm("notes.view_note"),
+                },
+            ],
+        },
+    ]
+```
+
+The sidebar entry works because `notes` sorts after `admin_portal`, which creates `UNFOLD`.
+
+### Add a model
+
+File: `superapp/apps/notes/models/note.py`
+
+```py
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+
+class Note(models.Model):
+    title = models.CharField(_("title"), max_length=200)
+    body = models.TextField(_("body"), blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("note")
+        verbose_name_plural = _("notes")
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+```
+
+File: `superapp/apps/notes/models/__init__.py`
+
+```py
+from .note import Note
+
+__all__ = ["Note"]
+```
+
+### Show it in the admin
+
+File: `superapp/apps/notes/admin/note.py`
+
+```py
+from django.contrib import admin
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.notes.models import Note
+
+
+@admin.register(Note, site=superapp_admin_site)
+class NoteAdmin(SuperAppModelAdmin):
+    list_display = ["title", "created_at"]
+    search_fields = ["title", "body"]
+```
+
+File: `superapp/apps/notes/admin/__init__.py`
+
+```py
+from .note import NoteAdmin
+
+__all__ = ["NoteAdmin"]
+```
+
+### Create and apply the migration
+
+```shell
+make makemigrations
+make migrate
+```
+
+### Try it
+
+Restart the web container (`make start-docker`) and open the admin: the sidebar shows **Notes**.
+
+## Next
+
+- Add URLs with a [`urls.py` hook](https://django-superapp.bringes.io/how-it-works#urlspy-extend_superapp_urlpatterns), or an
+  [admin page](https://django-superapp.bringes.io/admin-portal/custom-pages).
+- Read [Building a good app](https://django-superapp.bringes.io/app-guidelines) before you share the app with other projects.
+
+# Building a good app
+Source: https://django-superapp.bringes.io/app-guidelines
+
+These guidelines keep an app easy to configure, safe to update from its template, and reusable in other projects.
+They only cover what is specific to django-superapp; general Django practice still applies. In a project, run
+`django_superapp docs` to get this page and the rest of the docs as local files in `.superapp/docs/` (start with its
+`llms.txt`).
+
+## Layout
+
+One module per thing, grouped by kind, each package exporting its contents from `__init__.py`:
+
+| To … | Do it like this |
+|---|---|
+| register the app and its settings | `settings.py`: `extend_superapp_settings(main_settings)` |
+| add URLs | `urls.py`: `extend_superapp_urlpatterns(main_urlpatterns)`; admin pages in `extend_superapp_admin_urlpatterns(main_admin_urlpatterns)` |
+| store something | `models/<model_name>.py`, exported from `models/__init__.py` |
+| show it in the admin | `admin/<model_name>.py`, imported from `admin/__init__.py` |
+| put business logic somewhere | `services/<service_name>.py`; views, admin actions and tasks call services |
+| run work in the background | `tasks/<task_name>.py` (Celery) |
+| react to a save | `signals/<model_name>.py`, imported from `AppConfig.ready()` |
+| serve a page | `views/<view_name>.py`, templates in `templates/<app>/` |
+| add a management command | `management/commands/<command>.py` |
+| read configuration | Settings with safe defaults, see [below](#configure-through-settings); environment variables only in a `settings.py` |
+| add a dependency | The app's own `requirements.txt`, pinned exactly (`package==X.Y.Z`) |
+| show text to users | `gettext_lazy` / `gettext` (`_("…")`) |
+| run JavaScript on a page | A static file, or `<script nonce="{{ csp_nonce }}">`; Alpine expressions the CSP build can run, logic in `Alpine.data` components (see [Content Security Policy](https://django-superapp.bringes.io/admin-portal/configuration#content-security-policy)) |
+
+`admin/__init__.py` must import its modules: Django's admin autodiscovery imports `<app>.admin` and nothing below it.
+
+## Extend, don't replace
+
+Hooks receive settings and URL lists that other apps also change. Add to them; don't rebuild them:
+
+File: `superapp/apps/reports/settings.py`
+
+```py
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.reports"]
+    main_settings["MIDDLEWARE"] += ["superapp.apps.reports.middleware.ReportTimingMiddleware"]
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [...]
+```
+
+- Apps load in alphabetical order. An app that changes a setting another app creates must sort after it.
+- The project's own `superapp/settings.py` and `urls.py` stay generic: an app never asks projects to edit them, beyond
+  setting the options it documents.
+
+## Configure through settings
+
+Projects use shared apps as copies. Every edit inside the copy conflicts with the next template update, so anything a
+project may want to change becomes a setting with a safe default:
+
+File: `superapp/apps/reports/settings.py`
+
+```py
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.reports"]
+
+    # The project sets these before extend_superapp_settings runs; the defaults are safe without them.
+    main_settings.setdefault("SUPERAPP_REPORTS_PAGE_SIZE", 50)
+    title = main_settings.get("SUPERAPP_SITE_NAME", _("SuperApp"))
+
+    # Third-party options: setdefault, so a value the project already defined wins.
+    main_settings.setdefault("EXPORT_FORMATS", ["csv"])
+```
+
+File: `superapp/settings.py (project)`
+
+```py
+SUPERAPP_SITE_NAME = "Acme"  # before extend_superapp_settings(...)
+```
+
+- Prefix the app's own settings with `SUPERAPP_` and list each one in the README with its default and effect.
+- A setting configures (a size, a limit, a name, a host); it is not an on/off switch for a feature. Features are on:
+  a switch is only for a choice a project really has to make (open sign-up, for example), because every switch is
+  a second code path to test and keep working.
+- Read environment variables only in a `settings.py`, and add each one to the project's `.env.example`.
+- Pages load nothing from another host: vendor third-party browser files into the app's static folder at an exact
+  version, listed in the app's `vendor.json` (package, version, licence, SHA-256) with `vendor.py` to check and
+  refresh them. Projects run without internet access.
+- When a project still has to edit the copy, that is a missing setting: add one to the template.
+- When project logic really must live in a shared copy, wrap it in `superapp: project-specific` and `superapp: end`
+  comments: `django_superapp contribute` never offers marked blocks (see
+  [Marking project-specific code](https://django-superapp.bringes.io/contribute-back#marking-project-specific-code)).
+
+## Project-owned configuration
+
+Some configuration is too big for a setting, but still belongs to the project: a list of backup types, schedules,
+templates. Put it in a folder of the app that the template doesn't contain and `copier.yml` excludes. Git tracks it
+with the project's code, and copier never creates, overwrites or deletes it:
+
+File: `superapp/apps/backups/settings.py`
+
+```py
+DEFAULT_BACKUPS = {"all_models": {"schedule": None}}
+
+
+def extend_superapp_settings(main_settings):
+    try:
+        from .config import BACKUPS as project_backups  # project-owned, not in the template
+    except ImportError:
+        project_backups = {}
+    main_settings["BACKUPS"] = {**DEFAULT_BACKUPS, **main_settings.get("BACKUPS", {}), **project_backups}
+```
+
+File: `copier.yml`
+
+```yaml
+_exclude:
+  # ... copier's defaults, see "Make it reusable" below
+  - config
+```
+
+## Admin
+
+- Register on the admin portal's site with its base class:
+  ```py
+  from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+  from superapp.apps.admin_portal.sites import superapp_admin_site
+
+  @admin.register(Invoice, site=superapp_admin_site)
+  class InvoiceAdmin(SuperAppModelAdmin):
+      autocomplete_fields = ["customer"]
+      secret_fields = ["api_token"]
+  ```
+- `autocomplete_fields` for every `ForeignKey` and `ManyToManyField`; the related admin needs `search_fields`.
+- Credentials go in `secret_fields` (masked input) in admin portal versions that have it; never in `list_display`.
+- Sidebar entries live in the app's `settings.py`, and every item has a `permission` callable. Items whose permission
+  fails are hidden, and so are empty groups. See [Sidebar navigation](https://django-superapp.bringes.io/admin-portal/sidebar-navigation).
+- Admin pages that aren't a model use a `{"path", "view", "name"}` entry in `extend_superapp_admin_urlpatterns`; the
+  view renders inside the admin and checks its own permission. See [Custom pages](https://django-superapp.bringes.io/admin-portal/custom-pages).
+
+## Migrations
+
+Who creates a migration depends on who owns the schema:
+
+- **A new app of the project's own** starts without migrations. `django_superapp add-app <name>` creates it from the
+  app template (an example model and `migrations/__init__.py` only) and prints the template's "After creating this
+  app" checklist. Rename or replace the example, then create the first migration in the project with
+  `make makemigrations`, and commit it with the app.
+- **A shared app** declares who owns its migrations in `superapp.yml` at the app's root, one line that is copied
+  into projects with the app and read by `django_superapp update`, `add-app` and `contribute`:
+
+  ```yaml
+  # Who owns this app's migrations, read by the django_superapp CLI.
+  migrations: shipped
+  ```
+
+  - **`migrations: shipped`**: the models are the same in every project (the authentication app's user model, the
+    admin portal's audit trail). The app ships its migrations, generated with `makemigrations` in a project, like any
+    Django package; copier copies and updates them, and projects apply them with `make migrate`. A foreign key to
+    `settings.AUTH_USER_MODEL` is fine here: Django resolves swappable models itself.
+  - **`migrations: project`**: the models depend on the project, so no single migration fits every project: a
+    foreign key to a model the project configures (the tenant model of multi-tenant), fields that exist only when
+    another app is installed, choices copied from settings. The app ships **no** migration files, only
+    `migrations/__init__.py`, and its `copier.yml` keeps copier out of the folder, on the first copy and on every
+    update:
+
+    ```yaml
+    _exclude:
+      # ...copier's defaults (setting _exclude replaces them)...
+      # The project generates and owns this app's migrations (superapp.yml: migrations: project).
+      - migrations/*
+      - "!migrations/__init__.py"
+    ```
+
+    Each project runs `make makemigrations` after adding or updating the app and commits the result; the CLI says
+    so after `add-app` and `update`, never touches the files (it undoes anything copier did there) and `contribute`
+    never offers them. Choices from settings work best as a callable (`choices=my_choices`): the generated
+    migration refers to the callable instead of copying one project's list.
+- Pick `project` as soon as one model depends on the project; a migration that branches on settings is a sign. To
+  switch an app that shipped migrations to `project`, delete the files from the app and add the exclusion in the
+  same release: projects keep the files they already have (copier deletes nothing that is excluded), and they are
+  the project's own from then on. Say so in an `Upgrade-note:`.
+- An app without models still says `migrations: shipped` (there is nothing to generate).
+- Edit an applied migration only to fix a broken one; anything else is a new migration.
+- Project-only models belong in a project app, not in a shared app's copy: extra migrations there collide with the
+  component's next migration. `update` notices a copy of a `shipped` app that has migrations of its own (made before
+  the app shipped them) and prints the one-time steps to switch to the app's chain.
+
+## Translations
+
+- Wrap every string a user sees: `gettext_lazy` at import time (models, settings, admin attributes), `gettext` in
+  functions.
+- Keep the app's translations with the app: run `django-admin makemessages -l de` inside the app folder, which writes
+  `superapp/apps/<app>/locale/`; Django finds it for every installed app.
+
+## Background work
+
+- Celery tasks live in `tasks/<task_name>.py` as `@shared_task`s and call services. The worker comes from the
+  [tasks app](https://django-superapp.bringes.io/celery-tasks/getting-started); an app that needs it says so in its README.
+- Tasks run more than once (retries, duplicate deliveries): make them idempotent. Give periodic tasks an `expires` so a
+  stopped worker doesn't come back to a backlog.
+
+## Dependencies
+
+- List what the app imports in its own `requirements.txt`, including packages you import directly that another
+  dependency happens to install today.
+- Pin every entry exactly: `requests==2.32.3`, no version ranges; a git dependency names a tag or commit
+  (`git+https://github.com/acme/lib.git@v1.4.0`). The project's vulnerability scan (trivy) can then tell exactly what
+  is installed, and every environment installs the same thing. Raise the pins on purpose, one change at a time.
+- Optional integrations check for the package instead of requiring it: `importlib.util.find_spec("allauth")`.
+
+## Make it reusable
+
+A new app of the project's own has no `.copier-answers.yml`: it is the project's code from the first commit, and
+`django_superapp update --all` skips it. An app becomes a shared template when its repository has a `copier.yml`.
+Setting `_exclude` **replaces** copier's default excludes, so restate them:
+
+File: `copier.yml`
+
+```yaml
+_answers_relpath: ".copier-answers.yml"
+# Setting _exclude replaces copier's defaults, so they are listed here again.
+_exclude:
+  - copier.yml
+  - copier.yaml
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .github
+  - .DS_Store
+  - .idea
+  - .ruff_cache
+  - venv
+  # The template's own changelog: `django_superapp update` reads it from the template, projects don't need it.
+  - CHANGELOG.md
+  - changelog
+```
+
+Copy `{{_copier_conf.answers_file}}.jinja` from an existing template so projects get a `.copier-answers.yml`. Then:
+
+- **README**: the `django_superapp add-app <name> --template <URL>` command with the expected name, a table of
+  settings (name, default, effect) and known issues.
+- **Keep public names working.** Projects update at different times and import your classes and functions. Deprecate
+  instead of deleting: keep the old name as an alias or subclass, emit a `DeprecationWarning`, and remove it in a later
+  major release.
+- **The changelog comes from the commit messages.** Every commit subject follows
+  [Conventional Commits](https://www.conventionalcommits.org), `type(scope)!: summary`, and the release workflow turns
+  the commits since the last tag into `changelog/vX.Y.Z.md` and the GitHub release notes: `feat` → Added, `fix` →
+  Fixed, `perf` / `refactor` / `deps` → Changed, `security`, `deprecate`, `remove`, `docs` → their own sections;
+  `chore`, `ci`, `test`, `style` and `build` are left out. A trailer `Upgrade-note: <manual step>` (repeatable) lists
+  what a project must do by hand after updating, and `BREAKING CHANGE: <what breaks>` (or `!` after the type) marks a
+  breaking change, which also decides the version (breaking → major, `feat` → minor, otherwise patch). A commit-lint
+  check fails pull requests whose subjects don't follow the format. `CHANGELOG.md` is the generated index; never edit
+  the generated files. `django_superapp update` prints the files between the old and the new version after every
+  update:
+
+  ```text
+  feat(reports): SUPERAPP_REPORTS_PAGE_SIZE setting
+
+  Upgrade-note: run python manage.py makemigrations reports (Report.error is new)
+  ```
+- Apps that live only in a project keep a `CHANGELOG.md` too (the app template starts one), so the next person (or
+  agent) sees why the app is the way it is.
+- **One commit per concern**, its body saying why. A pull request names what changes for projects (new settings,
+  migrations, behaviour) under a compatibility heading; the manual steps go in `Upgrade-note:` trailers.
+- Tag releases (`v0.1.0`): copier records the tag as `_commit` and updates to the newest tag by default.
+
+## Test it
+
+- In a project that uses the app: `python manage.py check` and `python manage.py makemigrations --check --dry-run`.
+- An admin smoke test catches most breakage: as a superuser, open every changelist, add form and one change form, and
+  expect status 200. Run it with `python manage.py shell`, read-only:
+  ```py
+  from django.contrib.auth import get_user_model
+  from django.test import Client
+  from django.urls import reverse
+
+  from superapp.apps.admin_portal.sites import superapp_admin_site
+
+  client = Client(HTTP_HOST="localhost")
+  client.force_login(get_user_model().objects.filter(is_superuser=True).first())
+  for model in superapp_admin_site._registry:
+      for view in ("changelist", "add"):
+          url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_{view}")
+          print(client.get(url).status_code, url)
+  ```
+- Unit tests in the app's `tests/` run with `python manage.py test superapp.apps.<app>`. Prefer `SimpleTestCase` for
+  logic that needs no database.
+- Test the template itself: `django_superapp add-app <name> --template <path to your clone>` in a fresh project, and
+  `django_superapp update superapp/apps/<name> --to <branch>` in a copy of
+  a project that already uses it.
+
+## Security defaults
+
+- **Closed by default.** Anything that widens access is opt-in: self sign-up closed, new users not staff, public API
+  fields declared in code next to the resolver (for example a `@public` decorator) instead of in a settings list.
+- Every sidebar item has a `permission`; every custom page and API view checks permissions itself.
+- Secrets come from the environment; never commit them, never log them (log user IDs, not emails or tokens).
+- Before pushing: `ruff check` and `ruff format --check` (line length 120), the project checks above, and a
+  vulnerability scan of dependencies and images (for example trivy, `make security-scan` where the project template
+  has it).
+
+# Update from templates
+Source: https://django-superapp.bringes.io/update-from-templates
+
+Every shared app, and the project itself, records its template and version in `.copier-answers.yml` (templates are
+copier templates; copier runs inside `django_superapp`). Updating merges the template's changes since that version
+into your copy and keeps your own changes.
+
+### Start from a clean git tree
+
+Updates only work in git-tracked folders, with no uncommitted changes. Commit or stash first.
+
+### Run the update
+
+One app, or the project itself (Makefile, Docker files, `superapp/settings.py`, ...):
+
+```shell
+django_superapp update superapp/apps/admin_portal
+django_superapp update .
+```
+
+Or everything, one copy at a time: the project root, then every app with a `.copier-answers.yml`. Each update is
+committed on its own ("Update admin_portal from v0.0.29 to v0.0.30"), and it stops at the first conflict:
+
+```shell
+django_superapp update --all
+```
+
+### Read what changed, do the upgrade notes
+
+`update` shows the versions it moved between, then prints the template's changes in between and collects their
+**Upgrade notes**: new settings, migrations to create, files to delete. Do each one by hand. The changes come from the
+template itself at the new version, its `changelog/vX.Y.Z.md` files (generated from the template's commit messages
+on every release; plus `changelog/unreleased/` notes when you update to a branch past the newest tag), so they show
+even when your copy doesn't contain the template's changelog. Older templates with a single `CHANGELOG.md` work too.
+
+```text
+superapp/apps/admin_portal: v0.0.29 -> v0.0.30
+  Changes v0.0.29 -> v0.0.30 (changelog/ of the template):
+    # v0.0.30 - 2026-11-30 (#14)
+    ## Added
+    - `SUPERAPP_SITE_NAME` names the admin.
+    ## Upgrade notes
+    - Move the site name from your copy of settings.py to SUPERAPP_SITE_NAME.
+  Upgrade notes - do these by hand:
+    - Move the site name from your copy of settings.py to SUPERAPP_SITE_NAME.
+```
+
+### Resolve conflicts
+
+Where your copy and the template changed the same lines, both versions end up between `<<<<<<<` and `>>>>>>>`
+markers, and `update` lists the files. Keep the template's side wherever you can and move your change to a setting
+(see below). `git diff --check` shows markers you missed.
+
+### Migrations
+
+Each shared app's `superapp.yml` says who owns its migrations, and `update` acts on it:
+
+- **`migrations: shipped`**: the app's migration files are updated like any other file; `make migrate` applies the
+  new ones. If your copy also has migrations the app doesn't ship (your project generated them before the app
+  shipped its own), `update` lists them and prints the one-time switch: migrate with your files, replace them with
+  the app's, `migrate <app> <name> --fake` for the ones your tables already match, then `make migrate`.
+- **`migrations: project`**: the app's models depend on your project, so the migrations are yours. `update` never
+  adds, changes or deletes anything in the app's `migrations/` folder (even when an older version of the app shipped
+  a file there: it stays, as your own migration), and it ends with:
+
+  ```text
+  superapp/apps/backups: its migrations are this project's (superapp.yml: migrations: project); migrations/ was left as it was.
+    Create a migration for the app's model changes, if any: make makemigrations (then make migrate).
+    Commit the new migration files with the app. Check: docker compose exec web python manage.py makemigrations --check --dry-run backups
+  ```
+
+  `--all` repeats it once at the end for every such app. The CLI never runs `makemigrations` itself: it runs in
+  your project's Docker setup.
+
+### Review, test, commit
+
+Read `git diff` like any other change, run your checks and migrations (`makemigrations --check --dry-run` must be
+clean), and commit the update on its own (`--all` already did), with the migrations it asked for.
+
+## Choosing a version
+
+`update` takes the template's newest tag. To update to a specific tag or branch, for example to try a pull request
+before it is released, pass `--to`:
+
+```shell
+django_superapp update superapp/apps/admin_portal --to v0.0.30
+django_superapp update superapp/apps/admin_portal --to fix-login-prefill
+```
+
+`--conflict rej` writes `*.rej` files instead of markers. Make sure your `.gitignore` doesn't hide `*.rej` files (a
+pattern like `.env*` also matches `.env.example.rej`).
+
+## Keep updates painless
+
+Updates conflict where your copy differs from the template. Keep those places few:
+
+- **Configure, don't edit.** Set the options an app documents in `superapp/settings.py` or `.env`. If you have to edit
+  the copy, the app is missing a setting: add it to the template instead (see [Contribute back](https://django-superapp.bringes.io/contribute-back)).
+- **Keep project data out of the template's files.** Apps that need project-owned configuration give it a folder the
+  template never touches (see [Project-owned configuration](https://django-superapp.bringes.io/app-guidelines#project-owned-configuration)).
+- **Put project-only code in project apps**, not in a shared app's copy.
+- **Update one app per commit**, so a problem points at one template version.
+
+A file a template stops copying (for example because it was added to `_exclude`) stays in your project. Delete it
+once by hand.
+
+# Contribute back
+Source: https://django-superapp.bringes.io/contribute-back
+
+Fixes and features made in a project's copy of a shared app help every project once they are in the template. Send
+them back instead of keeping a local edit that conflicts on every update. `django_superapp contribute` sends only
+the generic part: your own edits, hunk by hunk, never the template's newer changes and never project-specific code.
+
+## Send a change to a template
+
+You need git. By default you review and push in [GitHub Desktop](https://desktop.github.com); the
+[GitHub CLI](https://cli.github.com) (`gh auth login`) opens the pull request. Without them, contribute prints what
+to run.
+
+### Commit your change in the project
+
+Make the change in the copy (for example `superapp/apps/admin_portal`), generic enough for any project, and commit it.
+
+### Run contribute
+
+```shell
+django_superapp contribute superapp/apps/admin_portal     # or "." for the project root
+```
+
+It reads `_src_path` and `_commit` from the folder's `.copier-answers.yml`, renders the template at exactly that
+version with the same answers, and compares it with your copy. What you see are only the edits your project made,
+not what the template changed since. Left out automatically:
+
+- paths the template's `copier.yml` excludes (project-owned folders such as `config/`, migrations),
+- the migrations of an app whose `superapp.yml` says `migrations: project`: the project generated them,
+- `.copier-answers.yml`, other templates' copies inside the folder, new apps, and files git ignores,
+- blocks between `superapp: project-specific` and `superapp: end` markers (below),
+- hunks you decided on before (see [Remembered decisions](#remembered-decisions)) and changes the template already has.
+
+### Pick the hunks
+
+Like `git add -p`, each hunk is shown with its file:
+
+| Key | Meaning |
+|---|---|
+| `y` | contribute it |
+| `n` | keep it in this project: remembered, never offered again |
+| `l` | later: not now, ask again next time |
+| `s` | split it into smaller hunks |
+| `a` | contribute it and the rest of the file |
+| `q` | stop; the rest is asked again next time |
+
+`--dry-run` only prints the patch the selected hunks would make.
+
+### Review, commit and push in GitHub Desktop
+
+After a one-line summary, the selected hunks land, uncommitted, on a new branch of a clone of the template. The branch
+is already based on the template's latest default branch. contribute asks for the commit message first, in
+Conventional Commits because the template's changelog is generated from it: the type (`feat`, `fix`, ...; it suggests
+one), a scope (the app's folder), a one-line summary, an `Upgrade-note` line for every step projects must do by hand,
+and what breaks, if anything. It prints the message to paste into GitHub Desktop (summary, then description) and
+warns if a pushed commit subject doesn't follow the format. The clone opens in GitHub Desktop: review the changes, commit what should go
+to the template, and push (GitHub Desktop offers to fork the template if you can't push to it). Then press Enter.
+
+### The pull request
+
+contribute checks what you actually committed and pushed, opens the pull request with `gh` (or prints the link to
+open it), and remembers the hunks you committed as contributed. Selected hunks you didn't commit are asked again next
+time. If the template changed the same lines since `_commit`, it stops before GitHub Desktop and tells you how to
+finish the rebase in the clone it leaves behind.
+
+`--auto` skips GitHub Desktop: contribute commits, pushes and opens the pull request itself (it asks before pushing,
+unless `--yes`). The old `push-template` name still works, as a hidden alias of `contribute`.
+
+### Remembered decisions
+
+Decisions are kept in `.superapp-contribute.yml` next to the copy's `.copier-answers.yml` (for example
+`superapp/apps/admin_portal/.superapp-contribute.yml`). Commit it with the project. It is not part of the template,
+so `django_superapp update` never touches it, and contribute never offers it.
+
+- Each hunk is recorded by a fingerprint: the file and the changed lines, without line numbers, so a decision still
+  applies after the file changes elsewhere. The fingerprint is also the hunk's id in `--json`.
+- `local` hunks (answered `n`) are never offered again; `contributed` ones stay hidden until the template contains
+  them, and then their record is dropped. "Later" isn't stored.
+- `--all` is the full check: it also shows recorded hunks with their status and changes the template already has, and
+  lists what is never sent (excluded paths, marked blocks with their lines).
+- `--forget <id>` forgets one decision (an id prefix is enough), `--reset` all of them.
+
+### With a coding agent
+
+An agent works non-interactively: it lists the hunks as JSON, decides, and applies its choice. `--apply-hunks`
+implies `--auto`; `--keep-local` records project-specific hunks so they aren't listed again.
+
+```shell
+django_superapp contribute superapp/apps/admin_portal --json > hunks.json
+django_superapp contribute superapp/apps/admin_portal --apply-hunks 3f9a1c2e,b81d0f44 --keep-local 77b0d1e4 \
+  --type fix -m "login form keeps the email" --upgrade-note "remove your login.html override" --yes
+```
+
+Each hunk in the JSON has an `id`, its `path`, its `kind` (modify, add, delete, binary), its recorded `status`,
+`whitespace_only` (blank lines, often left around a marked block; usually not worth sending) and the `diff`;
+`skipped` lists what was left out and why. How to decide:
+
+- **Generic, contribute:** bug fixes, generic features, settings hooks with safe defaults, docs and tests.
+- **Project-specific, keep local:** project names and branding, project models or apps, values that belong in the
+  project's settings, customer data, credentials.
+- **Both in one hunk:** contribute neither part; first turn the generic part into a setting with a safe default.
+
+### Marking project-specific code
+
+Project logic belongs in project apps and settings. When it really has to live in a shared copy, mark the block, so
+`contribute` never offers it:
+
+File: `superapp/apps/admin_portal/views.py`
+
+```py
+def dashboard(request):
+    data = load_dashboard_data(request)
+    # superapp: project-specific
+    data["erp_status"] = acme_erp.status()
+    # superapp: end
+    return render(request, "admin_portal/dashboard.html", data)
+```
+
+Any comment syntax works (`#`, `//`, `{# ... #}`, `<!-- ... -->`); the marker text is what counts. A start marker
+without an end marker skips the whole file. Marked blocks still conflict on updates like any other edit, so keep them
+rare and short.
+
+To work on a template directly instead, clone it, make the change there, and test it in a project with
+`django_superapp update superapp/apps/<app> --to <your-branch>` (see
+[Choosing a version](https://django-superapp.bringes.io/update-from-templates#choosing-a-version)).
+
+## What a good template pull request has
+
+- **Generic changes only.** Project names, colours and customer settings stay in the project. If the project had to
+  edit the copy to configure it, add a setting with a safe default instead.
+- **Compatibility.** Other projects run older versions: keep public names working and deprecate instead of deleting.
+  List new settings, migrations, dependency bumps and behaviour changes in a compatibility section.
+- **Commit messages the changelog is generated from.** `type(scope)!: summary` subjects (Conventional Commits) and an
+  `Upgrade-note:` trailer for every manual step projects need, `BREAKING CHANGE:` when something breaks. The
+  template's commit-lint check fails the pull request otherwise. For example:
+
+  ```text
+  fix(admin): login form keeps the email after a failed attempt
+
+  Upgrade-note: remove your copy's override of templates/admin/login.html
+  ```
+- **One commit per concern**, its body saying why; formatting in its own `style:` commit.
+- **Checks.** Ruff clean with line length 120, `manage.py check` and `makemigrations --check` in a project, the app's
+  tests, and a dependency scan when requirements change. No `.env` files or secrets.
+
+See [Building a good app](https://django-superapp.bringes.io/app-guidelines) for the conventions behind these points.
+
+## Publish a new template
+
+### Start from a working app or project
+
+For an app, start from an app in your project (or from the
+[sample app](https://github.com/superapp-labs/django-superapp-sample-app)); for a project template, from the
+[default project](https://github.com/superapp-labs/django-superapp-default-project). Put it in its own repository,
+for example `django-superapp-<name>`.
+
+### Add `copier.yml` and the answers file
+
+Restate copier's default excludes, as shown in [Make it reusable](https://django-superapp.bringes.io/app-guidelines#make-it-reusable), and copy
+`{{_copier_conf.answers_file}}.jinja` from an existing template.
+
+### Document it
+
+A README with the `django_superapp add-app <name> --template <URL>` (or `new-project ... --template`) command and the
+expected name, the settings the app reads, and known issues. Take the release and commit-lint workflows and the
+`CHANGELOG.md` index from an existing template, so the changelog is generated from your commits (see
+[Make it reusable](https://django-superapp.bringes.io/app-guidelines#make-it-reusable)).
+
+### Tag a release
+
+```shell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Copier records the tag in each project's `.copier-answers.yml` and updates to newer tags.
+
+### Try it
+
+```shell
+django_superapp add-app <name> --template https://github.com/<you>/django-superapp-<name>
+```
+
+### Share it
+
+Announce it in [GitHub Discussions](https://github.com/superapp-labs/django-superapp/discussions/new?category=new-community-apps)
+(projects: [new community projects](https://github.com/superapp-labs/django-superapp/discussions/new?category=new-community-projects)).
+
+# Django how-tos: Models
+Source: https://django-superapp.bringes.io/django-tutorials/django-models
+
+Models live in the app's `models/` package, one module per model, exported from `models/__init__.py`.
+
+File: `superapp/apps/<app>/models/comment.py`
+
+```py
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+
+class Comment(models.Model):
+    author = models.CharField(_("author"), max_length=100)
+    text = models.TextField(_("text"))
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("comment")
+        verbose_name_plural = _("comments")
+
+    def __str__(self):
+        return f"{self.author}: {self.text[:30]}"
+
+    def clean(self):
+        if len(self.author) <= 3:
+            raise ValidationError({"author": _("Author must be longer than 3 characters.")})
+```
+
+File: `superapp/apps/<app>/models/__init__.py`
+
+```py
+from .comment import Comment
+
+__all__ = ["Comment"]
+```
+
+## Migrations
+
+```shell
+make makemigrations
+make migrate
+```
+
+Commit the generated migration with the model. Edit an applied migration only to fix a broken one.
+
+## Validation
+
+`clean()` runs in model forms, including the admin. Code that creates objects directly calls `full_clean()` first:
+
+File: `superapp/apps/<app>/services/comments.py`
+
+```py
+from superapp.apps.<app>.models import Comment
+
+
+def add_comment(author, text):
+    comment = Comment(author=author, text=text)
+    comment.full_clean()
+    comment.save()
+    return comment
+```
+
+To manage the model in the admin portal, see [Admin models](https://django-superapp.bringes.io/admin-portal/admin-models).
+
+## Useful resources
+
+- [Django models](https://docs.djangoproject.com/en/5.2/topics/db/models/)
+- [Model validation](https://docs.djangoproject.com/en/5.2/ref/models/instances/#validating-objects)
+
+# Django how-tos: POST view
+Source: https://django-superapp.bringes.io/django-tutorials/how-to-create-a-post-endpoint
+
+A view that accepts a form post and returns JSON, routed through the app's `urls.py` hook.
+
+File: `superapp/apps/<app>/views/comment.py`
+
+```py
+from django.http import JsonResponse
+from django.views import View
+
+from superapp.apps.<app>.services.comments import add_comment
+
+
+class CommentCreateView(View):
+    def post(self, request, *args, **kwargs):
+        comment = add_comment(request.POST.get("author", ""), request.POST.get("text", ""))
+        return JsonResponse({"id": comment.pk}, status=201)
+```
+
+File: `superapp/apps/<app>/urls.py`
+
+```py
+from django.urls import path
+
+from superapp.apps.<app>.views.comment import CommentCreateView
+
+
+def extend_superapp_urlpatterns(main_urlpatterns):
+    main_urlpatterns += [
+        path("comments/", CommentCreateView.as_view(), name="comment-create"),
+    ]
+```
+
+Django's CSRF protection applies: an HTML form needs `{% csrf_token %}`, and API clients authenticate with a token
+instead of the session. `add_comment` raises `ValidationError` for invalid input; turn it into a 400 response where you
+need one.
+
+File: `superapp/apps/<app>/templates/<app>/comment_form.html`
+
+```html
+<form action="{% url 'comment-create' %}" method="post">
+  {% csrf_token %}
+  <input name="author" required>
+  <textarea name="text" required></textarea>
+  <button type="submit">Send</button>
+</form>
+```
+
+## Useful resources
+
+- [Class-based views](https://docs.djangoproject.com/en/5.2/topics/class-based-views/)
+- [CSRF protection](https://docs.djangoproject.com/en/5.2/ref/csrf/)
+
+# Django how-tos: Multiple databases
+Source: https://django-superapp.bringes.io/django-tutorials/multi-db
+
+Connect a second database and send some models to it with a router.
+
+## Configure the database
+
+The project's `superapp/settings.py` reads the main database from `DATABASE_URL`. An app adds the second one in its
+own `settings.py`, from an environment variable you also add to `.env.example`:
+
+File: `superapp/apps/<app>/settings.py`
+
+```py
+import os
+
+import dj_database_url
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
+    main_settings["DATABASES"]["reporting"] = dj_database_url.parse(os.environ["REPORTING_DATABASE_URL"])
+    main_settings.setdefault("DATABASE_ROUTERS", [])
+    main_settings["DATABASE_ROUTERS"] += ["superapp.apps.<app>.routers.ReportingRouter"]
+```
+
+## Route the models
+
+File: `superapp/apps/<app>/routers.py`
+
+```py
+class ReportingRouter:
+    app_label = "<app>"
+
+    def db_for_read(self, model, **hints):
+        return "reporting" if model._meta.app_label == self.app_label else None
+
+    def db_for_write(self, model, **hints):
+        return "reporting" if model._meta.app_label == self.app_label else None
+
+    def allow_migrate(self, db, app_label, model_name=None, **hints):
+        if app_label == self.app_label:
+            return False  # tables in the reporting database are managed elsewhere
+        return None
+```
+
+Returning `None` lets the next router, or the default database, decide.
+
+## Map existing tables
+
+File: `superapp/apps/<app>/models/sales_row.py`
+
+```py
+class SalesRow(models.Model):
+    name = models.CharField(max_length=1024)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "sales_rows"
+        managed = False
+```
+
+## Useful resources
+
+- [Django multiple databases](https://docs.djangoproject.com/en/5.2/topics/db/multi-db/)
+
+# Django how-tos: Translations
+Source: https://django-superapp.bringes.io/django-tutorials/translations
+
+The project's `superapp/settings.py` sets `LANGUAGE_CODE`, `LANGUAGES` and `LOCALE_PATHS`; apps don't change them.
+
+## Mark strings
+
+```py
+from django.utils.translation import gettext, gettext_lazy as _
+
+title = models.CharField(_("title"), max_length=200)  # import time: gettext_lazy
+messages.success(request, gettext("Saved."))          # request time: gettext
+```
+
+In templates: `{% load i18n %}` and `{% trans "Report" %}`.
+
+## Create the message files
+
+Run `makemessages` from inside the app folder, so the app's translations stay with the app in
+`superapp/apps/<app>/locale/`. Django finds the `locale/` folder of every installed app:
+
+```shell
+make web-bash
+cd superapp/apps/<app>
+mkdir -p locale
+django-admin makemessages -l de
+```
+
+Translate the entries in `locale/de/LC_MESSAGES/django.po`.
+
+## Compile
+
+```shell
+make compilemessages
+```
+
+Commit the `.po` files. Whether `.mo` files are committed or built in the Docker image is the project's choice.
+
+## Useful resources
+
+- [Django translations](https://docs.djangoproject.com/en/5.2/topics/i18n/translation/)
+- [Unfold and django-modeltranslation](https://unfoldadmin.com/docs/integrations/django-modeltranslation/)
+
+# Admin portal: Getting started
+Source: https://django-superapp.bringes.io/admin-portal/getting-started
+
+The admin portal sets up the project's admin site on [django-unfold](https://github.com/unfoldadmin/django-unfold): a
+`superapp_admin_site` mounted at `/portal/`, the `SuperAppModelAdmin` base class, sidebar navigation that apps extend
+from their own settings, and custom admin pages. Most other apps register their models on it.
+
+![Admin portal](https://django-superapp.bringes.io/assets/docs/admin-portal/admin-portal.png)
+
+## Add it
+
+```shell
+django_superapp add-app admin_portal
+make start-docker
+```
+
+The folder must be named `admin_portal`: other apps import `superapp.apps.admin_portal`. Its README lists the settings
+and management commands it provides (`list_all_urls_patterns`, `list_all_permissions`, ...).
+
+## Next
+
+- [Configuration](https://django-superapp.bringes.io/admin-portal/configuration): name, colours and other unfold options.
+- [Admin models](https://django-superapp.bringes.io/admin-portal/admin-models) and [Sidebar navigation](https://django-superapp.bringes.io/admin-portal/sidebar-navigation).
+
+# Admin portal: Configuration
+Source: https://django-superapp.bringes.io/admin-portal/configuration
+
+The admin portal builds django-unfold's `UNFOLD` setting in its own `settings.py`. Don't edit that file in your copy:
+every edit conflicts with the next update. Configure it from the project instead.
+
+## Site name
+
+Recent versions read `SUPERAPP_SITE_NAME` for the admin header and browser title. Set it in `.env` (the default project
+reads it there) or in `superapp/settings.py`, before `extend_superapp_settings(...)` runs:
+
+File: `superapp/settings.py`
+
+```py
+SUPERAPP_SITE_NAME = _("Acme")
+```
+
+## Other unfold options
+
+The admin portal replaces `UNFOLD` when it loads, so change single keys afterwards, at the end of the project's
+settings:
+
+File: `superapp/settings.py`
+
+```py
+extend_superapp_settings(main_settings=globals(), superapp_apps=superapp_apps)
+
+UNFOLD["SITE_SYMBOL"] = "storefront"  # icon from https://fonts.google.com/icons
+UNFOLD["COLORS"]["primary"] = {
+    "50": "#f0fdf4",
+    # ... "100" to "950"
+}
+UNFOLD["SITE_LOGO"] = {
+    "light": lambda request: static("images/logo-light.svg"),
+    "dark": lambda request: static("images/logo-dark.svg"),
+}
+```
+
+Sidebar entries don't go here: each app adds its own, see [Sidebar navigation](https://django-superapp.bringes.io/admin-portal/sidebar-navigation).
+
+If an option you need can only be changed by editing the app, add a setting to the template and
+[contribute it back](https://django-superapp.bringes.io/contribute-back).
+
+## Content Security Policy
+
+Every admin page runs Alpine's CSP build, which evaluates no code, and loads no inline script without the request's
+nonce. With neither `SECURE_CSP` nor `SECURE_CSP_REPORT_ONLY` set, the admin portal enforces its strict policy
+(`strict_csp()`): scripts only from the site, the S3 bucket of the `AWS_*` settings or with the nonce; no inline
+handlers and no `'unsafe-eval'`. The default project sets the same policy itself.
+
+- An inline script in a template needs `nonce="{{ csp_nonce }}"`; better, put it in a static file and pass data with
+  `json_script` or `data-` attributes.
+- Alpine expressions take one expression per attribute and reach no globals (`window`, `document`, `htmx`): put the
+  logic in an `Alpine.data` component. The image build (`make ui-css` too) fails on a template the policy would block
+  and names it.
+- Nothing comes from another host: no CDN, no font service, on any page (GraphiQL and the API docs included), so a
+  project runs without internet access and the policy needs no exception. Put a third-party file (a chart library,
+  a font, a widget) into the app's static folder at an exact version, list it in the app's `vendor.json` (package,
+  version, licence, SHA-256; `vendor.py` checks and refreshes it) and load it with `{% static %}`.
+  `manage.py check` reports a template or static stylesheet of any installed app that loads a script, stylesheet,
+  font or image from another host (`admin_portal.E003`).
+
+## Request body limits
+
+Every request body is measured by its declared length before anything reads it, always: 64 KB without a session
+(sign-in, a second factor), 10 MB signed in. `SUPERAPP_BODY_LIMITS` raises or lowers the limits (only the keys you
+name change):
+
+File: `superapp/settings.py`
+
+```py
+SUPERAPP_BODY_LIMITS = {
+    "uploads": [(r"/portal/files/document/import/", 50 * 1024 * 1024)],  # POST paths that take more, signed in
+    "api": [(r"/api/v1/.*", 1024 * 1024)],  # paths without a session (a token or key API) that take more than 64 KB
+}
+```
+
+The graphql app adds `/graphql` to `"api"` with its 10 MB.
+
+## Useful resources
+
+- [Unfold settings](https://unfoldadmin.com/docs/configuration/settings/)
+
+# Admin portal: Sidebar navigation
+Source: https://django-superapp.bringes.io/admin-portal/sidebar-navigation
+
+![Admin portal sidebar](https://django-superapp.bringes.io/assets/docs/admin-portal/sidebar-navigation.png)
+
+Each app adds its own entries to `UNFOLD["SIDEBAR"]["navigation"]` in its `settings.py`. Append to the list; the admin
+portal and other apps put their entries there too.
+
+File: `superapp/apps/<app>/settings.py`
+
+```py
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
+
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+        {
+            "title": _("Billing"),
+            "items": [
+                {
+                    "title": _("Invoices"),
+                    "icon": "receipt_long",  # https://fonts.google.com/icons
+                    "link": reverse_lazy("admin:<app>_invoice_changelist"),
+                    "permission": lambda request: request.user.has_perm("<app>.view_invoice"),
+                },
+            ],
+        },
+    ]
+```
+
+- Give every item a `permission` callable. Items whose permission returns `False` are hidden, and a group with no
+  visible items disappears.
+- `title` can also be a callable that receives the request.
+- Admin URLs are named `admin:<app_label>_<model>_changelist` (`_add`, `_change`). List them all with
+  `make list_all_urls_patterns`.
+- The app's folder must sort after `admin_portal`: apps load alphabetically, and the admin portal creates `UNFOLD`.
+
+## Useful resources
+
+- [Unfold sidebar settings](https://unfoldadmin.com/docs/configuration/settings/)
+
+# Admin portal: Admin models
+Source: https://django-superapp.bringes.io/admin-portal/admin-models
+
+Register models on the admin portal's site, `superapp_admin_site`, with `SuperAppModelAdmin` as the base class (an
+unfold `ModelAdmin` with import/export and the portal's widgets). Models registered on Django's default `admin.site`
+don't show up in the portal.
+
+File: `superapp/apps/<app>/admin/comment.py`
+
+```py
+from django.contrib import admin
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.<app>.models import Comment
+
+
+@admin.register(Comment, site=superapp_admin_site)
+class CommentAdmin(SuperAppModelAdmin):
+    list_display = ["author", "created_at"]
+    search_fields = ["author__email", "text"]
+    autocomplete_fields = ["author"]
+```
+
+File: `superapp/apps/<app>/admin/__init__.py`
+
+```py
+from .comment import CommentAdmin
+
+__all__ = ["CommentAdmin"]
+```
+
+- `autocomplete_fields` for every `ForeignKey` and `ManyToManyField`: a plain select loads every row. The related
+  model's admin needs `search_fields`.
+- Fields holding credentials go in `secret_fields` (masked input), in admin portal versions that have it.
+- Add a [sidebar entry](https://django-superapp.bringes.io/admin-portal/sidebar-navigation) so people can find the model.
+
+## Useful resources
+
+- [Unfold ModelAdmin options](https://unfoldadmin.com/docs/configuration/modeladmin/)
+
+# Admin portal: Admin actions
+Source: https://django-superapp.bringes.io/admin-portal/admin-actions
+
+All examples use these imports:
+
+File: `superapp/apps/<app>/admin/invoice.py`
+
+```py
+from django.contrib import admin
+from django.shortcuts import redirect
+from django.urls import reverse_lazy
+from django.utils.translation import gettext_lazy as _
+from unfold.decorators import action
+
+from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+from superapp.apps.admin_portal.sites import superapp_admin_site
+from superapp.apps.<app>.models import Invoice
+```
+
+Put the work itself in a service (`services/<name>.py`) and keep the action a thin wrapper around it.
+
+## Bulk action on selected rows
+
+![Bulk action](https://django-superapp.bringes.io/assets/docs/admin-portal/default-table-action.png)
+
+```py
+@admin.register(Invoice, site=superapp_admin_site)
+class InvoiceAdmin(SuperAppModelAdmin):
+    actions = ["mark_paid"]
+
+    @admin.action(description=_("Mark as paid"))
+    def mark_paid(self, request, queryset):
+        queryset.update(paid=True)
+```
+
+## List action (button above the table)
+
+![List action](https://django-superapp.bringes.io/assets/docs/admin-portal/table-list-action.png)
+
+```py
+    actions_list = ["sync_invoices"]
+
+    @action(description=_("Sync invoices"))
+    def sync_invoices(self, request):
+        # ... call a service
+        return redirect(reverse_lazy("admin:<app>_invoice_changelist"))
+```
+
+## Row action (per row)
+
+![Row action](https://django-superapp.bringes.io/assets/docs/admin-portal/table-row-action.png)
+
+```py
+    actions_row = ["send_reminder"]
+
+    @action(description=_("Send reminder"))
+    def send_reminder(self, request, object_id):
+        # ... call a service with Invoice.objects.get(pk=object_id)
+        return redirect(reverse_lazy("admin:<app>_invoice_changelist"))
+```
+
+## Detail action (on the change form)
+
+![Detail action](https://django-superapp.bringes.io/assets/docs/admin-portal/table-detail-action.png)
+
+```py
+    actions_detail = ["download_pdf"]
+
+    @action(description=_("Download PDF"))
+    def download_pdf(self, request, object_id):
+        # ... call a service
+        return redirect(reverse_lazy("admin:<app>_invoice_change", args=(object_id,)))
+```
+
+Pass `permissions=["<name>"]` to `@action` and add a `has_<name>_permission(self, request)` method to show an action
+only to some users.
+
+## Useful resources
+
+- [Unfold actions](https://unfoldadmin.com/docs/actions/introduction/)
+
+# Admin portal: Read-only fields
+Source: https://django-superapp.bringes.io/admin-portal/dynamic-readonly-fields
+
+To let only some users edit a field, declare a permission on the model and add the field to the read-only fields for
+everyone else.
+
+![Read-only field in the admin](https://django-superapp.bringes.io/assets/docs/admin-portal/readonly-field.png)
+
+File: `superapp/apps/<app>/models/customer.py`
+
+```py
+class Customer(models.Model):
+    erp_id = models.CharField(max_length=50, blank=True)
+
+    class Meta:
+        permissions = [("change_erp_id", "Can change ERP ID")]
+```
+
+File: `superapp/apps/<app>/admin/customer.py`
+
+```py
+@admin.register(Customer, site=superapp_admin_site)
+class CustomerAdmin(SuperAppModelAdmin):
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if not request.user.has_perm("<app>.change_erp_id"):
+            readonly_fields = (*readonly_fields, "erp_id")
+        return readonly_fields
+```
+
+A new permission needs a migration: `make makemigrations && make migrate`.
+
+## Useful resources
+
+- [`ModelAdmin.get_readonly_fields`](https://docs.djangoproject.com/en/5.2/ref/contrib/admin/#django.contrib.admin.ModelAdmin.get_readonly_fields)
+
+# Admin portal: Custom pages
+Source: https://django-superapp.bringes.io/admin-portal/custom-pages
+
+A custom admin page is a view that renders inside the admin portal, with its sidebar, login and the `admin:` URL
+namespace. Register it with a dict entry in the app's `extend_superapp_admin_urlpatterns` hook.
+
+## The view
+
+The admin portal calls the view with the admin's template context as second argument:
+
+File: `superapp/apps/<app>/views/report.py`
+
+```py
+from django.contrib.auth.mixins import PermissionRequiredMixin
+from django.shortcuts import render
+from django.views import View
+
+
+class ReportView(PermissionRequiredMixin, View):
+    permission_required = ["<app>.view_report"]
+
+    def get(self, request, context, **kwargs):
+        return render(request, "<app>/report.html", {**context, "total": 42})
+```
+
+File: `superapp/apps/<app>/templates/<app>/report.html`
+
+```html
+{% extends "unfold/layouts/base.html" %}
+{% load i18n %}
+
+{% block content %}
+  <h1>{% trans "Report" %}</h1>
+  <p>{{ total }}</p>
+{% endblock %}
+```
+
+## The URL
+
+File: `superapp/apps/<app>/urls.py`
+
+```py
+from superapp.apps.<app>.views.report import ReportView
+
+
+def extend_superapp_urlpatterns(main_urlpatterns):
+    pass
+
+
+def extend_superapp_admin_urlpatterns(main_admin_urlpatterns):
+    main_admin_urlpatterns += [
+        {"path": "report/", "view": ReportView, "name": "report"},
+    ]
+```
+
+The page is served at `/portal/report/`. Don't use an empty `path`: it would replace the admin index.
+
+## The sidebar entry
+
+File: `superapp/apps/<app>/settings.py`
+
+```py
+main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+    {
+        "title": _("Reports"),
+        "items": [
+            {
+                "title": _("Report"),
+                "icon": "monitoring",
+                "link": reverse_lazy("admin:report"),
+                "permission": lambda request: request.user.has_perm("<app>.view_report"),
+            },
+        ],
+    },
+]
+```
+
+# Authentication: Getting started
+Source: https://django-superapp.bringes.io/authentication/getting-started
+
+The authentication app adds the project's user model (`AUTH_USER_MODEL`), groups and permissions in the admin portal,
+and login pages built on [django-allauth](https://docs.allauth.org).
+
+![Users in the admin portal](https://django-superapp.bringes.io/assets/docs/authentication/authentication.png)
+
+## Add it
+
+Add it together with the [admin portal](https://django-superapp.bringes.io/admin-portal/getting-started), before the first `migrate`: the user model
+can't easily be swapped once tables exist.
+
+```shell
+django_superapp add-app authentication
+make migrate
+make createsuperuser
+```
+
+## Configure it
+
+Set the app's options in the project's `superapp/settings.py`, not in the app's copy. Recent versions have safe
+defaults and read, for example:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `SUPERAPP_ACCOUNT_SIGNUP_OPEN` | `False` | `True` opens self sign-up. |
+| `SUPERAPP_LOGIN_URL` | `"homepage_login"` | URL name of the login page; `"account_login"` for email and password. |
+
+allauth options (`ACCOUNT_*`, `SOCIALACCOUNT_*`) set by the project take precedence over the app's defaults. The app's
+README has the full list for your version.
+
+# Authentication: Users and permissions
+Source: https://django-superapp.bringes.io/authentication/users-permissions
+
+Admin access follows Django's permissions: a user needs **staff status** to sign in to the admin portal, and model
+permissions (`view`, `add`, `change`, `delete`, plus custom ones) to see and edit data. Grant permissions to groups,
+not to single users.
+
+## Give a user limited access
+
+1. In the admin portal, open **Groups** and create a group, for example `support`, with the permissions it needs
+   (for example "Can view invoice").
+2. Open **Users**, create the user, tick **Staff status** and add the user to the group.
+3. The user signs in and sees only the models the group can view.
+
+## Match the sidebar
+
+Sidebar items carry their own `permission` callable, so the sidebar only shows what the user can open:
+
+File: `superapp/apps/<app>/settings.py`
+
+```py
+"permission": lambda request: request.user.has_perm("<app>.view_invoice"),
+```
+
+See [Sidebar navigation](https://django-superapp.bringes.io/admin-portal/sidebar-navigation). Custom pages check permissions in the view, for example with
+`PermissionRequiredMixin` (see [Custom pages](https://django-superapp.bringes.io/admin-portal/custom-pages)).
+
+## List all permissions
+
+```shell
+make list_all_permissions
+```
+
+Permission names have the form `<app_label>.<codename>`, for example `authentication.view_user`.
+
+## Useful resources
+
+- [Django permissions](https://docs.djangoproject.com/en/5.2/topics/auth/default/#permissions-and-authorization)
+
+# Celery tasks: Getting started
+Source: https://django-superapp.bringes.io/celery-tasks/getting-started
+
+The tasks app configures [Celery](https://docs.celeryq.dev) for the project: Redis as broker, task results stored in
+the database, schedules managed in the admin portal with django-celery-beat.
+
+![Celery tasks in the admin portal](https://django-superapp.bringes.io/assets/docs/celery-tasks/celery-tasks.png)
+
+## Add it
+
+```shell
+django_superapp add-app tasks
+make migrate
+```
+
+- The broker URL comes from `REDIS_BROKER_URL` in `.env`.
+- Workers run as their own containers. Recent project templates start them when `superapp/apps/tasks` exists; for
+  older ones, the app's README has the `worker` and `priority-worker` services to add to `docker-compose.yml`.
+- The project's `superapp/__init__.py` must import the Celery app so `@shared_task` uses it. Recent project templates
+  do this already; otherwise add:
+
+File: `superapp/__init__.py`
+
+```py
+from superapp.apps.tasks.celery_entrypoint import celery_app
+
+__all__ = ("celery_app",)
+```
+
+## Define tasks in your app
+
+File: `superapp/apps/<app>/tasks/send_reminders.py`
+
+```py
+from celery import shared_task
+
+from superapp.apps.<app>.services.reminders import send_due_reminders
+
+
+@shared_task
+def send_reminders():
+    send_due_reminders()
+```
+
+Export the task from `tasks/__init__.py` so Celery's autodiscovery finds it. Schedule it in the admin portal under the
+periodic tasks. Tasks can run twice (retries, redeliveries), so make them idempotent.
+
+## Settings
+
+The app sets the `CELERY_*` settings in its `settings.py`; change them from the project's settings, not in the copy.
+The README lists what your version sets and the options it reads.
+
+## Useful resources
+
+- [Celery with Django](https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html)
+- [django-celery-beat](https://django-celery-beat.readthedocs.io/en/latest/)
+
+# CLI
+Source: https://django-superapp.bringes.io/cli
+
+Install with `pipx install django-superapp`. Every command has `--help`.
+
+| Command | What it does |
+|---|---|
+| `django_superapp new-project DIR [--template URL] [--version V]` | Creates a project in `DIR` from a project template (default: the default project). |
+| `django_superapp add-app NAME [--template URL] [--version V] [--data K=V]` | Creates `superapp/apps/NAME` in the current project: from the shared app's template for a known name (admin_portal, authentication, tasks, ...), otherwise from the new-app template. Prints the app's "After creating this app" checklist, and for an app whose `superapp.yml` says `migrations: project`, that the project creates its migrations (`make makemigrations`). |
+| `django_superapp update [DIR] [--to V]` / `update --all` | Brings a newer template version into the project or app in `DIR` (default: here), then prints the template's changes in between (its `changelog/` files) and their Upgrade notes. `--all` updates the project and every app, one commit each. Needs a clean git tree. Never touches the `migrations/` of an app whose `superapp.yml` says `migrations: project` and says when to run `make makemigrations`; for a `shipped` app with a chain of the project's own it prints the switch steps. |
+| `django_superapp contribute [DIR]` | Offers your own edits to the app (or project) in `DIR` hunk by hunk (remembering what you keep local), puts the selected ones on a template branch for review in GitHub Desktop, and opens the pull request. `--auto`, `--all`, `--json` / `--apply-hunks` / `--keep-local`, `--forget` / `--reset`. See [Contribute back](https://django-superapp.bringes.io/contribute-back). |
+| `django_superapp docs` | Downloads the latest best practices into the project's `.superapp/docs/`. |
+
+`django_superapp --help` shows a typical workflow, and every command's `--help` explains its options with examples.
+Templates are copier templates; copier is part of `django_superapp`, so there is nothing else to install.
+
+A template is a git URL (`https://github.com/<owner>/<repo>`, `git@github.com:<owner>/<repo>.git`), a
+`gh:<owner>/<repo>` shortcut, or a local path. See [Create a project](https://django-superapp.bringes.io/create-a-project),
+[Update from templates](https://django-superapp.bringes.io/update-from-templates) and [Contribute back](https://django-superapp.bringes.io/contribute-back) for the workflows.
+
+### Old command names
+
+They still work, are hidden from `--help`, and print the new name: `bootstrap-project` → `new-project`,
+`bootstrap-app` → `add-app`, `pull-template` → `update`, `push-template` → `contribute`.
+
+## Docs
+
+`django_superapp docs` (or `django_superapp docs sync`) downloads these docs and best practices into the project, so
+you, or a coding agent working in it, can read them with ordinary file tools:
+
+```text
+.superapp/
+├── .gitignore          # "*": the folder is never committed
+└── docs/
+    ├── llms.txt        # the index: every page with a one-line description, linking pages/...
+    ├── llms-full.txt   # all pages in one file
+    └── pages/
+        ├── app-guidelines.md
+        ├── admin-portal/custom-pages.md
+        └── ...
+```
+
+Read `.superapp/docs/llms.txt` first and open the pages it links; links between pages are relative, so they work
+in an editor or a file viewer.
+
+The command is meant to run at the start of every coding agent session, so it is fast and quiet:
+
+- It finds the project by walking up to the folder with `manage.py` or `superapp/` (`--dir` sets it).
+- It skips the download while the local copy is younger than a day (`DJANGO_SUPERAPP_DOCS_TTL`, in seconds);
+  `--refresh` downloads anyway.
+- It never fails because of the network: it keeps the local copy, or, without one, writes the copy bundled with the
+  installed version. It always exits with 0.
+- It prints one line ("Downloaded the latest best practices to .superapp/docs", "Offline: using the best practices
+  bundled with this version ..."); `--quiet` prints nothing when all went well.
+- `--print-index` prints the index to stdout afterwards, so a session-start hook can put it straight into the
+  agent's context:
+
+```shell
+django_superapp docs --quiet --print-index
+```
+
+| Option / variable | Effect |
+|---|---|
+| `--dir PATH` | Project folder. |
+| `--refresh` | Download even if the local copy is fresh. |
+| `--offline` | Don't download; keep the local copy or use the bundled one. |
+| `--quiet` | Print nothing when all went well. |
+| `--print-index` | Print `.superapp/docs/llms.txt` to stdout. |
+| `DJANGO_SUPERAPP_DOCS_TTL` | How long the local copy counts as fresh, in seconds (default `86400`). |
+| `DJANGO_SUPERAPP_DOCS_URL` | For testing a docs build: read from another site, or from a local folder with `llms.txt` and `llms-full.txt` (also `--base-url`). |

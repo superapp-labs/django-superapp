@@ -1,127 +1,124 @@
-import os
 import re
 from pathlib import Path
 
 import click
 import yaml
-from copier import run_copy, run_update, Worker
 
-from .utils import sync_directories, clone_repo, open_repo_in_github, create_pr, remove_directory_if_exists
-import tempfile
+from .contribute import contribute
+from .docs import docs, package_version
+from .templates import add_app, default_project_template, new_project, update
+
 
 def validate_github_repo(ctx, param, value):
-    # Regular expressions for GitHub repository URLs
-    github_https_regex = r'^https:\/\/github\.com\/[a-zA-Z0-9\-_]+\/[a-zA-Z0-9\-_]+$'
-    github_ssh_regex = r'^git@github\.com:[a-zA-Z0-9\-_]+\/[a-zA-Z0-9\-_]+\.git$'
+    # GitHub repository URLs, HTTPS (with or without .git) or SSH
+    github_https_regex = r"^https://github\.com/[\w.-]+/[\w.-]+?(\.git)?/?$"
+    github_ssh_regex = r"^git@github\.com:[\w.-]+/[\w.-]+\.git$"
 
     # Check if the value matches either regex
     if not re.match(github_https_regex, value) and not re.match(github_ssh_regex, value):
-        raise click.BadParameter('The repository URL must be a valid GitHub HTTPS or SSH URL.')
+        raise click.BadParameter("The repository URL must be a valid GitHub HTTPS or SSH URL.")
 
     return value
 
 
-@click.group()
+def load_copier_configuration(*directories):
+    """Return the first copier.yml / copier.yaml found in the given directories, or {}."""
+    for directory in directories:
+        for name in ("copier.yml", "copier.yaml"):
+            path = Path(directory) / name
+            if path.is_file():
+                with open(path) as file:
+                    return yaml.safe_load(file) or {}
+    return {}
+
+
+TOP_HELP = """Create, extend and maintain django-superapp projects.
+
+A project is a thin Django shell; every feature is an app in superapp/apps/<app>/. Projects and shared apps are
+copied from templates (copier templates; copier runs inside these commands, nothing to install). The copies remember
+their template and version, so they can be updated later and fixes can be sent back.
+"""
+
+TOP_EPILOG = """\b
+Typical workflow:
+  django_superapp new-project ./my_superapp      create a project
+  cd my_superapp && git init && git add -A && git commit -m "chore: create project"
+  django_superapp add-app admin_portal           add a shared app by name
+  django_superapp add-app billing                create a new app of your own (new-app template)
+  django_superapp update --all                   later: newer template versions, with their upgrade notes
+  django_superapp contribute superapp/apps/admin_portal
+                                                 send a generic fix back to the app's template
+  django_superapp docs                           best practices in .superapp/docs/ (read llms.txt there)
+
+Run django_superapp <command> --help for each command's options and examples.
+"""
+
+
+@click.group(
+    help=TOP_HELP, epilog=TOP_EPILOG, context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 110}
+)
+@click.version_option(package_version(), prog_name="django_superapp")
 def cli():
     pass
 
 
-@cli.command()
-@click.option(
-    '--template-repo',
-    default='https://github.com/django-superapp/django-superapp-default-project',
-    callback=validate_github_repo,
-    help='SuperApp GitHub repository URL.'
-)
-@click.argument('target_directory')
-def bootstrap_project(template_repo, target_directory):
-    """Bootstrap a project into target directory."""
+cli.add_command(new_project)
+cli.add_command(add_app)
+cli.add_command(update)
 
-    run_copy(
-        template_repo,
-        str(target_directory),
-        data={'project_name': os.path.basename(target_directory)},
+
+def deprecated(old: str, new: str) -> None:
+    click.secho(f"`django_superapp {old}` is deprecated; use `django_superapp {new}`.", fg="yellow", err=True)
+
+
+@cli.command(hidden=True)
+@click.option("--template-repo", default=None, help="Project template URL.")
+@click.argument("target_directory")
+@click.pass_context
+def bootstrap_project(ctx, template_repo, target_directory):
+    """Deprecated: use `django_superapp new-project`."""
+    deprecated("bootstrap-project", "new-project")
+    ctx.invoke(new_project, directory=Path(target_directory), template=template_repo or default_project_template())
+
+
+@cli.command(hidden=True)
+@click.option("--template-repo", required=True, help="App template URL.")
+@click.argument("target_directory")
+@click.pass_context
+def bootstrap_app(ctx, template_repo, target_directory):
+    """Deprecated: use `django_superapp add-app`."""
+    deprecated("bootstrap-app", "add-app")
+    target = Path(target_directory).resolve()
+    ctx.invoke(add_app, name=target.name, template=template_repo, project_dir=target.parent.parent.parent)
+
+
+@cli.command(hidden=True)
+@click.argument("target_directory")
+@click.pass_context
+def pull_template(ctx, target_directory):
+    """Deprecated: use `django_superapp update`."""
+    deprecated("pull-template", "update")
+    ctx.invoke(update, target=Path(target_directory))
+
+
+@cli.command(hidden=True)
+@click.argument("target_directory")
+@click.pass_context
+def push_template(ctx, target_directory):
+    """Deprecated: use `django_superapp contribute`."""
+    deprecated("push-template", "contribute")
+    click.secho(
+        "The old command copied the whole folder over the template's latest version, which reverted the template's "
+        "newer changes and sent project code along; contribute offers only your own edits, hunk by hunk.",
+        fg="yellow",
+        err=True,
     )
+    ctx.invoke(contribute, target_directory=Path(target_directory))
 
 
-@cli.command()
-@click.option(
-    '--template-repo',
-    callback=validate_github_repo,
-    help='SuperApp GitHub repository URL.'
-)
-@click.argument('target_directory')
-def bootstrap_app(template_repo, target_directory):
-    """Create an app inside the project."""
-    current_directory = os.getcwd()
-    if not current_directory.endswith("superapp/apps"):
-        raise click.ClickException(
-            "You must run this command inside the 'superapp/apps' directory."
-        )
-
-    run_copy(
-        template_repo,
-        str(target_directory),
-        data={'app_name': os.path.basename(target_directory)},
-    )
+cli.add_command(docs)
+cli.add_command(contribute)
 
 
-@cli.command()
-@click.argument('target_directory')
-def pull_template(target_directory):
-    """Update the local template with the remote changes."""
-
-    run_update(
-        str(target_directory),
-        overwrite=True,
-    )
-
-
-@cli.command()
-@click.argument('target_directory')
-def push_template(target_directory):
-    """Push the local changes to the remote template."""
-    fork_directory = tempfile.mkdtemp()
-    try:
-        with Worker(dst_path=Path(target_directory)) as worker:
-            repo_url = worker.subproject.last_answers.get('_src_path')
-
-        try:
-            with open(f"{target_directory}/copier.yml", 'r') as file:
-                copier_configuration = yaml.safe_load(file)
-        except OSError:
-            copier_configuration = {}
-
-        if not repo_url:
-            raise click.ClickException(
-                "The target directory does not have a remote repository configured."
-            )
-
-        click.echo(f"Forking the repository in {fork_directory} directory...")
-        clone_repo(
-            repo_url=repo_url,
-            target_directory=fork_directory,
-        )
-
-        click.echo("Syncing the directories...")
-        sync_directories(
-            src=target_directory,
-            dst=fork_directory,
-            copier_configuration=copier_configuration,
-        )
-
-        open_repo_in_github(fork_directory)
-        click.secho("Do not commit sensitive information to the remote repository!", fg='yellow', bold=True)
-        if not click.confirm('Have you pushed your commits to the remote repository?'):
-            raise click.Abort()
-
-        create_pr(fork_directory)
-    except Exception as e:
-        raise e
-    finally:
-        click.echo("Cleaning up...")
-        remove_directory_if_exists(fork_directory)
-
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     cli()

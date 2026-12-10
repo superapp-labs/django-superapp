@@ -1,0 +1,36 @@
+---
+description: The authentication app - custom user model, groups and permissions, django-allauth login pages - and how to add and configure it.
+---
+
+import Image from 'next/image'
+
+# Authentication
+
+The authentication app adds the project's user model (`AUTH_USER_MODEL`), groups and permissions in the admin portal,
+and login pages built on [django-allauth](https://docs.allauth.org).
+
+<Image src="/assets/docs/authentication/authentication.png" alt="Users in the admin portal" width={1024} height={1024} className={'mt-3'} />
+
+## Add it
+
+Add it together with the [admin portal](/admin-portal/getting-started), before the first `migrate`: the user model
+can't easily be swapped once tables exist.
+
+```shell
+django_superapp add-app authentication
+make migrate
+make createsuperuser
+```
+
+## Configure it
+
+Set the app's options in the project's `superapp/settings.py`, not in the app's copy. Recent versions have safe
+defaults and read, for example:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `SUPERAPP_ACCOUNT_SIGNUP_OPEN` | `False` | `True` opens self sign-up. |
+| `SUPERAPP_LOGIN_URL` | `"homepage_login"` | URL name of the login page; `"account_login"` for email and password. |
+
+allauth options (`ACCOUNT_*`, `SOCIALACCOUNT_*`) set by the project take precedence over the app's defaults. The app's
+README has the full list for your version.

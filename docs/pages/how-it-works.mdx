@@ -1,32 +1,67 @@
+---
+description: How apps are discovered and how their settings.py and urls.py hooks extend the project.
+---
 
+# How it works
 
-## How it works
-**Superapp** boosts developer efficiency by allowing them to start projects quickly with **pre-built standalone apps**. Each app has its own `settings.py` and `urls.py` files, which are automatically recognized by the system. This modular setup makes Django projects more organized and scalable, saving developers time and effort.
+The project's `superapp/settings.py` and `superapp/urls.py` don't list any app. At the end of each file, django-superapp
+walks the packages in `superapp/apps/` and calls the hooks each app defines. An app without a hook is skipped.
 
-## `superapp/apps/<app_name>/settings.py`
-When an app is included in your project, the system will execute `extend_superapp_settings` to update the main settings with the configurations defined in the app.
+## Discovery
 
-```py filename="superapp/apps/<app_name>/settings.py"
+- Every package (folder with an `__init__.py`) in `superapp/apps/` is an app.
+- Apps load in **alphabetical order** of their folder names. Order matters when one app changes a setting another app
+  created: `admin_portal` creates the `UNFOLD` settings, so apps that add sidebar entries must sort after it.
+- Hooks are plain functions. A missing `settings.py` or `urls.py` is fine; an import error inside one is not hidden.
+
+## `settings.py`: `extend_superapp_settings`
+
+The project calls `extend_superapp_settings(main_settings=globals(), superapp_apps=...)` as the last step of
+`superapp/settings.py`. Each app receives the project's settings as a dict and changes it in place:
+
+```py filename="superapp/apps/<app>/settings.py"
 def extend_superapp_settings(main_settings):
-    # Add the app to the installed apps
-    main_settings['INSTALLED_APPS'] += [
-        'superapp.apps.sample_app',
-    ]
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.<app>"]
 ```
 
-## `superapp/apps/<app_name>/urls.py`
-When an app is included in your project, the system will execute `extend_superapp_urlpatterns` extend the main URL patterns of a Django SuperApp with additional routes.
+Because the call comes last:
 
-```py filename="superapp/apps/<app_name>/urls.py"
+- Values the project sets **before** the call are visible to the apps. Use this for app options such as
+  `SUPERAPP_SITE_NAME`.
+- Values the project sets **after** the call override what the apps set.
+
+## `urls.py`: `extend_superapp_urlpatterns`
+
+The project's `superapp/urls.py` calls `extend_with_superapp_urlpatterns(urlpatterns, superapp_apps)`. Each app adds
+its routes:
+
+```py filename="superapp/apps/<app>/urls.py"
 from django.urls import path
 
-from superapp.apps.sample_app.views import hello_world
+from superapp.apps.<app>.views import status
 
 
 def extend_superapp_urlpatterns(main_urlpatterns):
-    # Add new URL patterns.
     main_urlpatterns += [
-        path('hello_world/', hello_world),
+        path("status/", status, name="status"),
     ]
-
 ```
+
+## Admin pages: `extend_superapp_admin_urlpatterns`
+
+The [admin portal](/admin-portal/getting-started) collects a second hook, `extend_superapp_admin_urlpatterns`, when it
+builds the admin site. Entries are mounted inside the admin (under `/portal/`), with its login, sidebar and
+`admin:` URL namespace. See [Custom pages](/admin-portal/custom-pages).
+
+## Templates and copier
+
+Projects and shared apps are created from [copier](https://copier.readthedocs.io) templates. Copier writes a
+`.copier-answers.yml` next to the copied files:
+
+```yaml filename="superapp/apps/admin_portal/.copier-answers.yml"
+_commit: v0.0.29
+_src_path: https://github.com/superapp-labs/django-superapp-admin-portal
+```
+
+`_src_path` is the template repository and `_commit` the version the copy matches. Copier uses both to merge newer
+template versions into your copy without losing your changes; see [Update from templates](/update-from-templates).

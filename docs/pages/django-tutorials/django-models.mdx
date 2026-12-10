@@ -1,50 +1,67 @@
-import {
-    Steps
-} from "nextra/components";
+---
+description: Add a model to an app (models package, migrations, validation in clean) and use it from a service.
+---
 
-# Django Models
+# Models
 
-If you want to create a new page in your app, you can follow the steps below.
+Models live in the app's `models/` package, one module per model, exported from `models/__init__.py`.
 
-<Steps>
-    ### Create the Django Model
-    ```py filename="superapp/apps/<app_name>/models.py"
-    from django.db import models
-
-    class Comments(models.Model):
-        username = models.CharField(max_length=100)
-        comment = models.TextField()
-
-        def __str__(self):
-            return f"{self.username}: {self.comment}"
-    ```
-
-    ### Create Migrations
-    ```shell
-    python manage.py makemigrations
-    ```
-
-    ### Apply Migrations
-    ```shell
-    python manage.py migrate
-    ```
-
-    ### Insert Rows
-
-    ```py filename="superapp/apps/<app_name>/views.py"
-    class CustomPageView(PermissionRequiredMixin,View):
-        permission_required = ['app.can_view_custom_page']
-
-        def get(self, request, context, **kwargs):
-            new_comment = Comments(username=username, comment=comment)
-            new_comment.save()
-
-            context = {
-                **context,
-                'message': 'The comment has been created!',
-            }
-            return render(request, 'app/custom_page.html', context)
-    ```
-</Steps>
+```py filename="superapp/apps/<app>/models/comment.py"
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
+class Comment(models.Model):
+    author = models.CharField(_("author"), max_length=100)
+    text = models.TextField(_("text"))
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("comment")
+        verbose_name_plural = _("comments")
+
+    def __str__(self):
+        return f"{self.author}: {self.text[:30]}"
+
+    def clean(self):
+        if len(self.author) <= 3:
+            raise ValidationError({"author": _("Author must be longer than 3 characters.")})
+```
+
+```py filename="superapp/apps/<app>/models/__init__.py"
+from .comment import Comment
+
+__all__ = ["Comment"]
+```
+
+## Migrations
+
+```shell
+make makemigrations
+make migrate
+```
+
+Commit the generated migration with the model. Edit an applied migration only to fix a broken one.
+
+## Validation
+
+`clean()` runs in model forms, including the admin. Code that creates objects directly calls `full_clean()` first:
+
+```py filename="superapp/apps/<app>/services/comments.py"
+from superapp.apps.<app>.models import Comment
+
+
+def add_comment(author, text):
+    comment = Comment(author=author, text=text)
+    comment.full_clean()
+    comment.save()
+    return comment
+```
+
+To manage the model in the admin portal, see [Admin models](/admin-portal/admin-models).
+
+## Useful resources
+
+- [Django models](https://docs.djangoproject.com/en/5.2/topics/db/models/)
+- [Model validation](https://docs.djangoproject.com/en/5.2/ref/models/instances/#validating-objects)

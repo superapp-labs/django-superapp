@@ -1,0 +1,46 @@
+# Django SuperApp
+
+> django-superapp builds Django projects out of standalone apps. Every feature lives in its own app under `superapp/apps/<app>/`, which plugs itself into the project through its own `settings.py` and `urls.py` hooks. Projects and shared apps (admin portal, authentication, Celery tasks, ...) are created from copier templates with the `django_superapp` CLI and updated from those templates later.
+
+Pages are listed in reading order. `llms-full.txt` contains every page as markdown. In a project, `django_superapp docs` downloads these pages into `.superapp/docs/`, with this index linking the local files.
+
+## Overview
+
+- [Introduction](https://django-superapp.bringes.io/): What django-superapp is, how a project is put together and where to start reading.
+- [How it works](https://django-superapp.bringes.io/how-it-works): How apps are discovered and how their settings.py and urls.py hooks extend the project.
+
+## Guide
+
+- [Create a project](https://django-superapp.bringes.io/create-a-project): Install the CLI, create a project from the default template with the admin portal and authentication, and start it in Docker.
+- [Add apps](https://django-superapp.bringes.io/add-apps): Add ready-made apps to a project with django_superapp add-app, the list of app templates, and what to do after adding one.
+- [Build your own app](https://django-superapp.bringes.io/build-an-app): Step-by-step - create your own app with a model, an admin page, a sidebar entry and migrations.
+- [Building a good app](https://django-superapp.bringes.io/app-guidelines): Guidelines for apps that are easy to configure, update and share - layout, hooks, settings with safe defaults, admin conventions, migrations, templates, testing and security defaults.
+- [Update from templates](https://django-superapp.bringes.io/update-from-templates): Bring newer versions of the project template and of shared apps into a project with django_superapp update, read the changelog and upgrade notes it prints, and resolve conflicts.
+- [Contribute back](https://django-superapp.bringes.io/contribute-back): Contribute only the generic part of a project's edits back to an app or project template with django_superapp contribute, keep project logic out with markers, and publish a new template.
+- [Django how-tos: Models](https://django-superapp.bringes.io/django-tutorials/django-models): Add a model to an app (models package, migrations, validation in clean) and use it from a service.
+- [Django how-tos: POST view](https://django-superapp.bringes.io/django-tutorials/how-to-create-a-post-endpoint): Add a view that accepts POST requests to an app and route it with the urls.py hook.
+- [Django how-tos: Multiple databases](https://django-superapp.bringes.io/django-tutorials/multi-db): Connect a second database and route an app's models to it with a database router.
+- [Django how-tos: Translations](https://django-superapp.bringes.io/django-tutorials/translations): Translate an app - mark strings, keep the app's locale folder with the app, and compile messages.
+
+## Apps
+
+- [Admin portal: Getting started](https://django-superapp.bringes.io/admin-portal/getting-started): The admin portal app - an admin site at /portal/ built on django-unfold, and how to add it to a project.
+- [Admin portal: Configuration](https://django-superapp.bringes.io/admin-portal/configuration): Configure the admin portal from the project's settings (site name, unfold options) instead of editing the app's copy.
+- [Admin portal: Sidebar navigation](https://django-superapp.bringes.io/admin-portal/sidebar-navigation): Add sidebar entries to the admin portal from an app's settings.py, with permission callables and admin URL names.
+- [Admin portal: Admin models](https://django-superapp.bringes.io/admin-portal/admin-models): Register a model on the admin portal with SuperAppModelAdmin and superapp_admin_site, with list columns, search and autocomplete.
+- [Admin portal: Admin actions](https://django-superapp.bringes.io/admin-portal/admin-actions): Add admin actions to the admin portal - bulk actions on selected rows, and unfold's list, row and detail actions.
+- [Admin portal: Read-only fields](https://django-superapp.bringes.io/admin-portal/dynamic-readonly-fields): Make admin fields read-only depending on the user's permissions with get_readonly_fields.
+- [Admin portal: Custom pages](https://django-superapp.bringes.io/admin-portal/custom-pages): Add a custom page inside the admin portal (with its sidebar and login) through extend_superapp_admin_urlpatterns.
+- [Authentication: Getting started](https://django-superapp.bringes.io/authentication/getting-started): The authentication app - custom user model, groups and permissions, django-allauth login pages - and how to add and configure it.
+- [Authentication: Users and permissions](https://django-superapp.bringes.io/authentication/users-permissions): Give users limited admin access with groups and model permissions, and match the sidebar to those permissions.
+- [Celery tasks: Getting started](https://django-superapp.bringes.io/celery-tasks/getting-started): The tasks app - Celery workers and beat for background and scheduled work, how to add it and how apps define tasks.
+
+## Reference
+
+- [CLI](https://django-superapp.bringes.io/cli): Reference for the django_superapp command line - new-project, add-app, update, contribute and docs, with the old command names.
+
+## Optional
+
+- [All pages in one file](https://django-superapp.bringes.io/llms-full.txt): every page above as markdown
+- [PyPI package](https://pypi.org/project/django-superapp/)
+- [Ask a question](https://github.com/superapp-labs/django-superapp/discussions/new?category=q-a)

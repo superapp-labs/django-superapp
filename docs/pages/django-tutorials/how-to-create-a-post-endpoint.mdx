@@ -1,74 +1,50 @@
-import {
-    Steps
-} from "nextra/components";
+---
+description: Add a view that accepts POST requests to an app and route it with the urls.py hook.
+---
 
-# How to create a POST View in Django
+# POST view
 
-If you want to create a POST endpoint in your SuperApp app, you can follow the steps below.
+A view that accepts a form post and returns JSON, routed through the app's `urls.py` hook.
 
-<Steps>
-    ### Create the View
-    ```py filename="superapp/apps/<app_name>/views.py"
-    from django.http import JsonResponse
-    from django.views.generic import View
+```py filename="superapp/apps/<app>/views/comment.py"
+from django.http import JsonResponse
+from django.views import View
 
-    class SamplePostView(View):
-        def post(self, request, *args, **kwargs):
-            username = request.POST.get('username')
-            comment = request.POST.get('comment')
-
-            # Here you can add your logic to save the comment to the database or perform any other actions
-
-            # For demonstration purposes, let's just return the received data
-            response_data = {
-                'username': username,
-                'comment': comment
-            }
-            return JsonResponse(response_data)
-    ```
-
-    ### Update URL patterns
-    ```py filename="superapp/apps/<app_name>/urls.py"
-    from superapp.apps.sample_app.views import CustomPageView
-    from django.urls import path
-    from .views import SamplePostView
-
-    def extend_superapp_urlpatterns(main_urlpatterns):
-        main_urlpatterns += [
-            path("sample_post_endpont", SamplePostView, name="custom_page"),
-        ]
-
-    def extend_superapp_admin_urlpatterns(main_admin_urlpatterns):
-        pass
-    ```
-
-    ### Create a Form
-    ```html filename="superapp/apps/<app_name>/templates/sample_post_form.html"
-    <div class="max-w-md mx-auto bg-white rounded p-6">
-        <h2 class="text-2xl font-semibold mb-4">Submit Your Comment</h2>
-
-        <!-- Form -->
-        <form action="" method="post">
-           {% csrf_token %}
-            <!-- Username Input -->
-            <div class="mb-4">
-                <label for="username" class="block text-gray-700 text-sm font-bold mb-2">Username:</label>
-                <input type="text" id="username" name="username" class="border border-gray-300 rounded px-4 py-2 w-full focus:outline-none focus:border-blue-500" placeholder="Enter your username" required>
-            </div>
-
-            <!-- Comment Input -->
-            <div class="mb-4">
-                <label for="comment" class="block text-gray-700 text-sm font-bold mb-2">Comment:</label>
-                <textarea id="comment" name="comment" rows="4" class="border border-gray-300 rounded px-4 py-2 w-full focus:outline-none focus:border-blue-500" placeholder="Enter your comment" required></textarea>
-            </div>
-
-            <!-- Submit Button -->
-            <button type="submit" class="bg-primary-600 border border-transparent font-medium px-3 py-2 rounded-md text-sm text-white">Submit</button>
-
-        </form>
-    </div>
-    ```
-
-</Steps>
+from superapp.apps.<app>.services.comments import add_comment
 
 
+class CommentCreateView(View):
+    def post(self, request, *args, **kwargs):
+        comment = add_comment(request.POST.get("author", ""), request.POST.get("text", ""))
+        return JsonResponse({"id": comment.pk}, status=201)
+```
+
+```py filename="superapp/apps/<app>/urls.py"
+from django.urls import path
+
+from superapp.apps.<app>.views.comment import CommentCreateView
+
+
+def extend_superapp_urlpatterns(main_urlpatterns):
+    main_urlpatterns += [
+        path("comments/", CommentCreateView.as_view(), name="comment-create"),
+    ]
+```
+
+Django's CSRF protection applies: an HTML form needs `{% csrf_token %}`, and API clients authenticate with a token
+instead of the session. `add_comment` raises `ValidationError` for invalid input; turn it into a 400 response where you
+need one.
+
+```html filename="superapp/apps/<app>/templates/<app>/comment_form.html"
+<form action="{% url 'comment-create' %}" method="post">
+  {% csrf_token %}
+  <input name="author" required>
+  <textarea name="text" required></textarea>
+  <button type="submit">Send</button>
+</form>
+```
+
+## Useful resources
+
+- [Class-based views](https://docs.djangoproject.com/en/5.2/topics/class-based-views/)
+- [CSRF protection](https://docs.djangoproject.com/en/5.2/ref/csrf/)

@@ -1,0 +1,54 @@
+---
+description: Add ready-made apps to a project with django_superapp add-app, the list of app templates, and what to do after adding one.
+---
+
+# Add apps
+
+Run `add-app` anywhere inside the project. It copies the app template into `superapp/apps/<name>`; the name is the
+app's folder and Python package, which other apps import:
+
+```shell
+django_superapp add-app tasks                                        # a known shared app
+django_superapp add-app billing                                      # a new app of your own
+django_superapp add-app crm --template https://github.com/acme/django-superapp-crm --data use_celery=true
+```
+
+- The apps in the table below are known by name.
+- Any other name creates a new app from the new-app template (the starting point with the conventions from
+  [Building a good app](/app-guidelines)), with `app_name` set to the name. Afterwards add-app prints the checklist
+  from the new app's README ("After creating this app").
+- `--template` takes any other template (a git URL, `gh:<owner>/<repo>` or a local path), `--version` a tag or
+  branch, and `--data key=value` answers the template's other questions (in a terminal they are asked).
+- The defaults live in the CLI's `superapp_templates.json`; `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app
+  template.
+
+## App templates
+
+| Folder | Template | What it adds |
+|---|---|---|
+| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. |
+| `authentication` | [django-superapp-authentication](https://github.com/superapp-labs/django-superapp-authentication) | Custom user model, groups and permissions, django-allauth login pages. |
+| `tasks` | [django-superapp-tasks](https://github.com/superapp-labs/django-superapp-tasks) | Celery workers and beat, with task results and schedules in the admin. |
+| `backups` | [django-superapp-backups](https://github.com/superapp-labs/django-superapp-backups) | Database and media backups to S3 and restores from the admin. Needs `tasks`. |
+| `graphql` | [django-superapp-graphql](https://github.com/superapp-labs/django-superapp-graphql) | GraphQL API with Strawberry. |
+| `multi_tenant` | [django-superapp-multi-tenant](https://github.com/superapp-labs/django-superapp-multi-tenant) | Tenants with django-multitenant, plus tenant-aware dump and load commands. |
+| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. |
+| `whatsapp` | [django-superapp-whatsapp](https://github.com/superapp-labs/django-superapp-whatsapp) | WhatsApp Business API messages and webhooks. |
+
+More templates live in the [superapp-labs](https://github.com/superapp-labs) organization; each README names the
+folder the app expects. Community templates are announced in
+[GitHub Discussions](https://github.com/superapp-labs/django-superapp/discussions/categories/new-community-apps).
+
+## After adding an app
+
+1. **Read its README.** It lists the settings the app reads and anything it needs from other apps.
+2. **Install its dependencies.** An app lists its Python packages in its own `requirements.txt`; the project's
+   Docker build installs them. Rebuild with `make start-docker`.
+3. **Migrate.** `make migrate` applies the migrations the app ships. Apps whose `superapp.yml` says
+   `migrations: project` ship none, because their models depend on your project (a tenant foreign key, fields that
+   exist only with another app): `add-app` says so, `make makemigrations` creates them, and you commit them with the
+   app. `make makemigrations` again after each update of such an app.
+4. **Configure it through settings, not by editing it.** Set the options the app documents in your project's
+   `superapp/settings.py` (or `.env`), for example `SUPERAPP_SITE_NAME = "Acme"` for the admin portal. Edits inside
+   the app's folder conflict on every update. See [Configure shared apps](/app-guidelines#configure-through-settings).
+5. **Commit the app with its `.copier-answers.yml`.** Without that file, the app can't be updated from its template.

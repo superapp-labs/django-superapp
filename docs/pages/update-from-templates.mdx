@@ -1,0 +1,112 @@
+---
+description: Bring newer versions of the project template and of shared apps into a project with django_superapp update, read the changelog and upgrade notes it prints, and resolve conflicts.
+---
+
+import { Steps } from 'nextra/components'
+
+# Update from templates
+
+Every shared app, and the project itself, records its template and version in `.copier-answers.yml` (templates are
+copier templates; copier runs inside `django_superapp`). Updating merges the template's changes since that version
+into your copy and keeps your own changes.
+
+<Steps>
+### Start from a clean git tree
+
+Updates only work in git-tracked folders, with no uncommitted changes. Commit or stash first.
+
+### Run the update
+
+One app, or the project itself (Makefile, Docker files, `superapp/settings.py`, ...):
+
+```shell
+django_superapp update superapp/apps/admin_portal
+django_superapp update .
+```
+
+Or everything, one copy at a time: the project root, then every app with a `.copier-answers.yml`. Each update is
+committed on its own ("Update admin_portal from v0.0.29 to v0.0.30"), and it stops at the first conflict:
+
+```shell
+django_superapp update --all
+```
+
+### Read what changed, do the upgrade notes
+
+`update` shows the versions it moved between, then prints the template's changes in between and collects their
+**Upgrade notes**: new settings, migrations to create, files to delete. Do each one by hand. The changes come from the
+template itself at the new version, its `changelog/vX.Y.Z.md` files (generated from the template's commit messages
+on every release; plus `changelog/unreleased/` notes when you update to a branch past the newest tag), so they show
+even when your copy doesn't contain the template's changelog. Older templates with a single `CHANGELOG.md` work too.
+
+```text
+superapp/apps/admin_portal: v0.0.29 -> v0.0.30
+  Changes v0.0.29 -> v0.0.30 (changelog/ of the template):
+    # v0.0.30 - 2026-11-30 (#14)
+    ## Added
+    - `SUPERAPP_SITE_NAME` names the admin.
+    ## Upgrade notes
+    - Move the site name from your copy of settings.py to SUPERAPP_SITE_NAME.
+  Upgrade notes - do these by hand:
+    - Move the site name from your copy of settings.py to SUPERAPP_SITE_NAME.
+```
+
+### Resolve conflicts
+
+Where your copy and the template changed the same lines, both versions end up between `<<<<<<<` and `>>>>>>>`
+markers, and `update` lists the files. Keep the template's side wherever you can and move your change to a setting
+(see below). `git diff --check` shows markers you missed.
+
+### Migrations
+
+Each shared app's `superapp.yml` says who owns its migrations, and `update` acts on it:
+
+- **`migrations: shipped`**: the app's migration files are updated like any other file; `make migrate` applies the
+  new ones. If your copy also has migrations the app doesn't ship (your project generated them before the app
+  shipped its own), `update` lists them and prints the one-time switch: migrate with your files, replace them with
+  the app's, `migrate <app> <name> --fake` for the ones your tables already match, then `make migrate`.
+- **`migrations: project`**: the app's models depend on your project, so the migrations are yours. `update` never
+  adds, changes or deletes anything in the app's `migrations/` folder (even when an older version of the app shipped
+  a file there: it stays, as your own migration), and it ends with:
+
+  ```text
+  superapp/apps/backups: its migrations are this project's (superapp.yml: migrations: project); migrations/ was left as it was.
+    Create a migration for the app's model changes, if any: make makemigrations (then make migrate).
+    Commit the new migration files with the app. Check: docker compose exec web python manage.py makemigrations --check --dry-run backups
+  ```
+
+  `--all` repeats it once at the end for every such app. The CLI never runs `makemigrations` itself: it runs in
+  your project's Docker setup.
+
+### Review, test, commit
+
+Read `git diff` like any other change, run your checks and migrations (`makemigrations --check --dry-run` must be
+clean), and commit the update on its own (`--all` already did), with the migrations it asked for.
+</Steps>
+
+## Choosing a version
+
+`update` takes the template's newest tag. To update to a specific tag or branch, for example to try a pull request
+before it is released, pass `--to`:
+
+```shell
+django_superapp update superapp/apps/admin_portal --to v0.0.30
+django_superapp update superapp/apps/admin_portal --to fix-login-prefill
+```
+
+`--conflict rej` writes `*.rej` files instead of markers. Make sure your `.gitignore` doesn't hide `*.rej` files (a
+pattern like `.env*` also matches `.env.example.rej`).
+
+## Keep updates painless
+
+Updates conflict where your copy differs from the template. Keep those places few:
+
+- **Configure, don't edit.** Set the options an app documents in `superapp/settings.py` or `.env`. If you have to edit
+  the copy, the app is missing a setting: add it to the template instead (see [Contribute back](/contribute-back)).
+- **Keep project data out of the template's files.** Apps that need project-owned configuration give it a folder the
+  template never touches (see [Project-owned configuration](/app-guidelines#project-owned-configuration)).
+- **Put project-only code in project apps**, not in a shared app's copy.
+- **Update one app per commit**, so a problem points at one template version.
+
+A file a template stops copying (for example because it was added to `_exclude`) stays in your project. Delete it
+once by hand.

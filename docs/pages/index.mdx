@@ -1,96 +1,59 @@
-import { Steps } from 'nextra/components'
+---
+description: What django-superapp is, how a project is put together and where to start reading.
+---
+
 import Image from 'next/image'
 
-# SuperApp
+# Django SuperApp
 
-**Superapp** boosts developer efficiency by allowing them to start projects quickly with **pre-built standalone apps**. Each app has its own `settings.py` and `urls.py` files, which are automatically recognized by the system. This modular setup makes Django projects more organized and scalable, saving developers time and effort.
+**django-superapp** builds Django projects out of standalone apps. Every feature lives in its own app under
+`superapp/apps/<app>/`, and each app plugs itself into the project through its own `settings.py` and `urls.py`. The
+project itself stays a thin, generic shell.
 
-<Image src="/assets/docs/admin-portal/admin-portal.png" alt="Admin Portal Screenshot" width={1024} height={1024} className={'mt-3'} />
+<Image src="/assets/docs/admin-portal/admin-portal.png" alt="Admin portal of a SuperApp project" width={1024} height={1024} className={'mt-3'} />
 
+## The pieces
 
-## Get Started
+- **The `django_superapp` package**: the settings and URL glue that discovers apps, plus the `django_superapp` CLI.
+- **A project template**: a ready-to-run Django project (Docker, PostgreSQL, Redis, Makefile). The
+  [default project](https://github.com/superapp-labs/django-superapp-default-project) is the usual start.
+- **App templates**: reusable apps such as the admin portal, authentication or Celery tasks. Each one is a
+  [copier](https://copier.readthedocs.io) template, copied into your project and updated from its repository later.
 
-<Steps>
-    ### Install
+A project looks like this:
 
-    To create a SuperApp project you need `django_superapp` installed. You can do this
-    using `pipx`:
+```text
+my_superapp/
+├── Makefile, docker-compose.yml, .env.example    # from the project template
+├── .copier-answers.yml                            # which template and version the project came from
+└── superapp/
+    ├── settings.py, urls.py                       # generic; they load the apps
+    └── apps/
+        ├── admin_portal/                          # from an app template
+        │   ├── .copier-answers.yml
+        │   ├── settings.py, urls.py
+        │   └── ...
+        └── my_app/                                # your own app, same layout
+```
 
-    ```shell
-    pipx install django_superapp --force
-    ```
+## Where to go next
 
-    ### Generate the Project
+1. [How it works](/how-it-works): the hooks that connect an app to the project.
+2. [Create a project](/create-a-project): install the CLI and get a running project.
+3. [Add apps](/add-apps): add ready-made apps from their templates.
+4. [Build your own app](/build-an-app), then read [Building a good app](/app-guidelines).
+5. [Update from templates](/update-from-templates): pull new versions of the project and its apps.
+6. [Contribute back](/contribute-back): send fixes to an app template or publish your own.
 
-    Next, create a new SuperApp project using the `bootstrap-project` command
+## Docs for coding agents
 
-    ```shell
-    django_superapp bootstrap-project \
-        --template-repo https://github.com/django-superapp/django-superapp-default-project \
-        ./my_superapp;
-    cd my_superapp;
-    ```
+The whole site is published as plain text, following the [llms.txt](https://llmstxt.org) convention:
+[/llms.txt](/llms.txt) lists every page, [/llms-full.txt](/llms-full.txt) holds all pages in one file. The CLI reads
+the same files: run it in a project (or let your agent's session-start hook do it), then read
+`.superapp/docs/llms.txt` and the pages it links:
 
-    With the above command, a new project will be created using `default` template in the `my_superapp` directory.
+```shell
+django_superapp docs        # downloads the latest best practices into .superapp/docs/
+```
 
-    ### Add Admin Portal App
-    Next, add the `admin_portal` app to the project using the `bootstrap-app` command
-
-    ```shell
-    cd superapp/apps;
-    django_superapp bootstrap-app \
-        --template-repo https://github.com/django-superapp/django-superapp-admin-portal ./admin_portal;
-    cd ../../;
-    ```
-
-    ### Add Authentication App
-    Next, add the `authentication` app to the project using the `bootstrap-app` command
-
-    ```shell
-    cd superapp/apps;
-    django_superapp bootstrap-app \
-        --template-repo https://github.com/django-superapp/django-superapp-authentication ./authentication;
-    cd ../../;
-    ```
-
-### Start the server
-    To get started, first make sure you have [Docker](https://www.docker.com/) and [docker-compose](https://docs.docker.com/compose/) installed on your system.
-
-    Finally, you can start the development server using the following command:
-
-    ```shell
-    make setup-sample-env
-    make start-docker
-    ```
-
-
-### Setup env variables
-
-    To setup env variables, run the following command:
-
-    ```shell
-    export $(cat .env.local | xargs)
-    ```
-
-
-### Apply migrations
-
-    To apply migrations, run the following command:
-
-    ```shell
-    docker-compose exec web python3 manage.py migrate;
-    ```
-
-### Create a superuser
-
-    To create a superuser, run the following command:
-
-    ```shell
-    docker-compose exec web python3 manage.py createsuperuser
-    ```
-
-### Open the web interface
-
-    Finally, you can access the project at [http://localhost:8080](http://localhost:8080).
-</Steps>
-
+See [CLI](/cli#docs) for the options.

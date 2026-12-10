@@ -1,0 +1,28 @@
+---
+description: The admin portal app - an admin site at /portal/ built on django-unfold, and how to add it to a project.
+---
+
+import Image from 'next/image'
+
+# Admin portal
+
+The admin portal sets up the project's admin site on [django-unfold](https://github.com/unfoldadmin/django-unfold): a
+`superapp_admin_site` mounted at `/portal/`, the `SuperAppModelAdmin` base class, sidebar navigation that apps extend
+from their own settings, and custom admin pages. Most other apps register their models on it.
+
+<Image src="/assets/docs/admin-portal/admin-portal.png" alt="Admin portal" width={1024} height={1024} className={'mt-3'} />
+
+## Add it
+
+```shell
+django_superapp add-app admin_portal
+make start-docker
+```
+
+The folder must be named `admin_portal`: other apps import `superapp.apps.admin_portal`. Its README lists the settings
+and management commands it provides (`list_all_urls_patterns`, `list_all_permissions`, ...).
+
+## Next
+
+- [Configuration](/admin-portal/configuration): name, colours and other unfold options.
+- [Admin models](/admin-portal/admin-models) and [Sidebar navigation](/admin-portal/sidebar-navigation).

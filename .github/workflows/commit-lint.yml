@@ -1,0 +1,39 @@
+# Every commit in a pull request follows Conventional Commits, because the release notes and changelog are generated
+# from them:  type(scope)!: summary   (types: feat fix perf refactor deps security deprecate remove docs chore ci test
+# style build revert), with `Upgrade-note: <manual step for projects>` and `BREAKING CHANGE: <what breaks>` trailers.
+name: Commit messages
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  conventional-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          pattern = re.compile(r"^(feat|fix|perf|refactor|deps|security|deprecate|remove|docs|chore|ci|test|style|build|revert)(\([\w./-]+\))?!?: \S.{0,99}$")
+          log = subprocess.run(["git", "log", "--no-merges", "--format=%h%x1f%s", f"{os.environ['BASE']}..{os.environ['HEAD']}"],
+                               capture_output=True, text=True, check=True).stdout
+          bad = [line.split("\x1f", 1) for line in log.splitlines() if line]
+          bad = [(sha, subject) for sha, subject in bad if not pattern.match(subject) and not subject.startswith("Merge ")]
+          if bad:
+              print("These commit subjects don't follow the format the release notes are generated from:\n")
+              for sha, subject in bad:
+                  print(f"  {sha}  {subject}")
+              print("\nUse  type(scope)!: summary  e.g.  feat(admin): secret fields render masked  |  fix: chained FK validation")
+              print("Types: feat fix perf refactor deps security deprecate remove docs chore ci test style build revert.")
+              print("Add 'Upgrade-note: <manual step>' lines for projects and 'BREAKING CHANGE: <what breaks>' when it breaks.")
+              print("Fix with: git rebase -i <base> (reword), then push with --force-with-lease.")
+              raise SystemExit(1)
+          print("All commit subjects follow Conventional Commits.")
+          PY

@@ -20,9 +20,9 @@ const logo = (
 
 const config: DocsThemeConfig = {
     project: {
-        link: 'https://github.com/django-superapp/django-superapp'
+        link: 'https://github.com/superapp-labs/django-superapp'
     },
-    docsRepositoryBase: 'https://github.com/django-superapp/django-superapp/tree/main/docs',
+    docsRepositoryBase: 'https://github.com/superapp-labs/django-superapp/tree/main/docs',
     useNextSeoProps() {
         const {asPath} = useRouter()
         if (asPath !== '/') {
@@ -33,7 +33,8 @@ const config: DocsThemeConfig = {
     },
     logo,
     head: function useHead() {
-        const {title} = useConfig()
+        const {title, frontMatter} = useConfig()
+        const description = frontMatter.description || 'Build your app faster with Django SuperApp.'
         const {route} = useRouter()
         const socialCard =
             route === '/' || !title
@@ -46,14 +47,8 @@ const config: DocsThemeConfig = {
                 <meta name="theme-color" content="#fff"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
                 <meta httpEquiv="Content-Language" content="en"/>
-                <meta
-                    name="description"
-                    content="Build your app faster with Django SuperApp."
-                />
-                <meta
-                    name="og:description"
-                    content="Build your app faster with Django SuperApp."
-                />
+                <meta name="description" content={description}/>
+                <meta name="og:description" content={description}/>
                 <meta name="twitter:card" content="summary_large_image"/>
                 <meta name="twitter:image" content={socialCard}/>
                 <meta name="twitter:site:domain" content="django-superapp.bringes.io"/>

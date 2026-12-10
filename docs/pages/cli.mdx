@@ -1,0 +1,73 @@
+---
+description: Reference for the django_superapp command line - new-project, add-app, update, contribute and docs, with the old command names.
+---
+
+# CLI
+
+Install with `pipx install django-superapp`. Every command has `--help`.
+
+| Command | What it does |
+|---|---|
+| `django_superapp new-project DIR [--template URL] [--version V]` | Creates a project in `DIR` from a project template (default: the default project). |
+| `django_superapp add-app NAME [--template URL] [--version V] [--data K=V]` | Creates `superapp/apps/NAME` in the current project: from the shared app's template for a known name (admin_portal, authentication, tasks, ...), otherwise from the new-app template. Prints the app's "After creating this app" checklist, and for an app whose `superapp.yml` says `migrations: project`, that the project creates its migrations (`make makemigrations`). |
+| `django_superapp update [DIR] [--to V]` / `update --all` | Brings a newer template version into the project or app in `DIR` (default: here), then prints the template's changes in between (its `changelog/` files) and their Upgrade notes. `--all` updates the project and every app, one commit each. Needs a clean git tree. Never touches the `migrations/` of an app whose `superapp.yml` says `migrations: project` and says when to run `make makemigrations`; for a `shipped` app with a chain of the project's own it prints the switch steps. |
+| `django_superapp contribute [DIR]` | Offers your own edits to the app (or project) in `DIR` hunk by hunk (remembering what you keep local), puts the selected ones on a template branch for review in GitHub Desktop, and opens the pull request. `--auto`, `--all`, `--json` / `--apply-hunks` / `--keep-local`, `--forget` / `--reset`. See [Contribute back](/contribute-back). |
+| `django_superapp docs` | Downloads the latest best practices into the project's `.superapp/docs/`. |
+
+`django_superapp --help` shows a typical workflow, and every command's `--help` explains its options with examples.
+Templates are copier templates; copier is part of `django_superapp`, so there is nothing else to install.
+
+A template is a git URL (`https://github.com/<owner>/<repo>`, `git@github.com:<owner>/<repo>.git`), a
+`gh:<owner>/<repo>` shortcut, or a local path. See [Create a project](/create-a-project),
+[Update from templates](/update-from-templates) and [Contribute back](/contribute-back) for the workflows.
+
+### Old command names
+
+They still work, are hidden from `--help`, and print the new name: `bootstrap-project` → `new-project`,
+`bootstrap-app` → `add-app`, `pull-template` → `update`, `push-template` → `contribute`.
+
+## Docs
+
+`django_superapp docs` (or `django_superapp docs sync`) downloads these docs and best practices into the project, so
+you, or a coding agent working in it, can read them with ordinary file tools:
+
+```text
+.superapp/
+├── .gitignore          # "*": the folder is never committed
+└── docs/
+    ├── llms.txt        # the index: every page with a one-line description, linking pages/...
+    ├── llms-full.txt   # all pages in one file
+    └── pages/
+        ├── app-guidelines.md
+        ├── admin-portal/custom-pages.md
+        └── ...
+```
+
+Read `.superapp/docs/llms.txt` first and open the pages it links; links between pages are relative, so they work
+in an editor or a file viewer.
+
+The command is meant to run at the start of every coding agent session, so it is fast and quiet:
+
+- It finds the project by walking up to the folder with `manage.py` or `superapp/` (`--dir` sets it).
+- It skips the download while the local copy is younger than a day (`DJANGO_SUPERAPP_DOCS_TTL`, in seconds);
+  `--refresh` downloads anyway.
+- It never fails because of the network: it keeps the local copy, or, without one, writes the copy bundled with the
+  installed version. It always exits with 0.
+- It prints one line ("Downloaded the latest best practices to .superapp/docs", "Offline: using the best practices
+  bundled with this version ..."); `--quiet` prints nothing when all went well.
+- `--print-index` prints the index to stdout afterwards, so a session-start hook can put it straight into the
+  agent's context:
+
+```shell
+django_superapp docs --quiet --print-index
+```
+
+| Option / variable | Effect |
+|---|---|
+| `--dir PATH` | Project folder. |
+| `--refresh` | Download even if the local copy is fresh. |
+| `--offline` | Don't download; keep the local copy or use the bundled one. |
+| `--quiet` | Print nothing when all went well. |
+| `--print-index` | Print `.superapp/docs/llms.txt` to stdout. |
+| `DJANGO_SUPERAPP_DOCS_TTL` | How long the local copy counts as fresh, in seconds (default `86400`). |
+| `DJANGO_SUPERAPP_DOCS_URL` | For testing a docs build: read from another site, or from a local folder with `llms.txt` and `llms-full.txt` (also `--base-url`). |

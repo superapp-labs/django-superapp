@@ -1,0 +1,194 @@
+---
+description: Contribute only the generic part of a project's edits back to an app or project template with django_superapp contribute, keep project logic out with markers, and publish a new template.
+---
+
+import { Steps } from 'nextra/components'
+
+# Contribute back
+
+Fixes and features made in a project's copy of a shared app help every project once they are in the template. Send
+them back instead of keeping a local edit that conflicts on every update. `django_superapp contribute` sends only
+the generic part: your own edits, hunk by hunk, never the template's newer changes and never project-specific code.
+
+## Send a change to a template
+
+You need git. By default you review and push in [GitHub Desktop](https://desktop.github.com); the
+[GitHub CLI](https://cli.github.com) (`gh auth login`) opens the pull request. Without them, contribute prints what
+to run.
+
+<Steps>
+### Commit your change in the project
+
+Make the change in the copy (for example `superapp/apps/admin_portal`), generic enough for any project, and commit it.
+
+### Run contribute
+
+```shell
+django_superapp contribute superapp/apps/admin_portal     # or "." for the project root
+```
+
+It reads `_src_path` and `_commit` from the folder's `.copier-answers.yml`, renders the template at exactly that
+version with the same answers, and compares it with your copy. What you see are only the edits your project made,
+not what the template changed since. Left out automatically:
+
+- paths the template's `copier.yml` excludes (project-owned folders such as `config/`, migrations),
+- the migrations of an app whose `superapp.yml` says `migrations: project`: the project generated them,
+- `.copier-answers.yml`, other templates' copies inside the folder, new apps, and files git ignores,
+- blocks between `superapp: project-specific` and `superapp: end` markers (below),
+- hunks you decided on before (see [Remembered decisions](#remembered-decisions)) and changes the template already has.
+
+### Pick the hunks
+
+Like `git add -p`, each hunk is shown with its file:
+
+| Key | Meaning |
+|---|---|
+| `y` | contribute it |
+| `n` | keep it in this project: remembered, never offered again |
+| `l` | later: not now, ask again next time |
+| `s` | split it into smaller hunks |
+| `a` | contribute it and the rest of the file |
+| `q` | stop; the rest is asked again next time |
+
+`--dry-run` only prints the patch the selected hunks would make.
+
+### Review, commit and push in GitHub Desktop
+
+After a one-line summary, the selected hunks land, uncommitted, on a new branch of a clone of the template. The branch
+is already based on the template's latest default branch. contribute asks for the commit message first, in
+Conventional Commits because the template's changelog is generated from it: the type (`feat`, `fix`, ...; it suggests
+one), a scope (the app's folder), a one-line summary, an `Upgrade-note` line for every step projects must do by hand,
+and what breaks, if anything. It prints the message to paste into GitHub Desktop (summary, then description) and
+warns if a pushed commit subject doesn't follow the format. The clone opens in GitHub Desktop: review the changes, commit what should go
+to the template, and push (GitHub Desktop offers to fork the template if you can't push to it). Then press Enter.
+
+### The pull request
+
+contribute checks what you actually committed and pushed, opens the pull request with `gh` (or prints the link to
+open it), and remembers the hunks you committed as contributed. Selected hunks you didn't commit are asked again next
+time. If the template changed the same lines since `_commit`, it stops before GitHub Desktop and tells you how to
+finish the rebase in the clone it leaves behind.
+</Steps>
+
+`--auto` skips GitHub Desktop: contribute commits, pushes and opens the pull request itself (it asks before pushing,
+unless `--yes`). The old `push-template` name still works, as a hidden alias of `contribute`.
+
+### Remembered decisions
+
+Decisions are kept in `.superapp-contribute.yml` next to the copy's `.copier-answers.yml` (for example
+`superapp/apps/admin_portal/.superapp-contribute.yml`). Commit it with the project. It is not part of the template,
+so `django_superapp update` never touches it, and contribute never offers it.
+
+- Each hunk is recorded by a fingerprint: the file and the changed lines, without line numbers, so a decision still
+  applies after the file changes elsewhere. The fingerprint is also the hunk's id in `--json`.
+- `local` hunks (answered `n`) are never offered again; `contributed` ones stay hidden until the template contains
+  them, and then their record is dropped. "Later" isn't stored.
+- `--all` is the full check: it also shows recorded hunks with their status and changes the template already has, and
+  lists what is never sent (excluded paths, marked blocks with their lines).
+- `--forget <id>` forgets one decision (an id prefix is enough), `--reset` all of them.
+
+### With a coding agent
+
+An agent works non-interactively: it lists the hunks as JSON, decides, and applies its choice. `--apply-hunks`
+implies `--auto`; `--keep-local` records project-specific hunks so they aren't listed again.
+
+```shell
+django_superapp contribute superapp/apps/admin_portal --json > hunks.json
+django_superapp contribute superapp/apps/admin_portal --apply-hunks 3f9a1c2e,b81d0f44 --keep-local 77b0d1e4 \
+  --type fix -m "login form keeps the email" --upgrade-note "remove your login.html override" --yes
+```
+
+Each hunk in the JSON has an `id`, its `path`, its `kind` (modify, add, delete, binary), its recorded `status`,
+`whitespace_only` (blank lines, often left around a marked block; usually not worth sending) and the `diff`;
+`skipped` lists what was left out and why. How to decide:
+
+- **Generic, contribute:** bug fixes, generic features, settings hooks with safe defaults, docs and tests.
+- **Project-specific, keep local:** project names and branding, project models or apps, values that belong in the
+  project's settings, customer data, credentials.
+- **Both in one hunk:** contribute neither part; first turn the generic part into a setting with a safe default.
+
+### Marking project-specific code
+
+Project logic belongs in project apps and settings. When it really has to live in a shared copy, mark the block, so
+`contribute` never offers it:
+
+```py filename="superapp/apps/admin_portal/views.py"
+def dashboard(request):
+    data = load_dashboard_data(request)
+    # superapp: project-specific
+    data["erp_status"] = acme_erp.status()
+    # superapp: end
+    return render(request, "admin_portal/dashboard.html", data)
+```
+
+Any comment syntax works (`#`, `//`, `{# ... #}`, `<!-- ... -->`); the marker text is what counts. A start marker
+without an end marker skips the whole file. Marked blocks still conflict on updates like any other edit, so keep them
+rare and short.
+
+To work on a template directly instead, clone it, make the change there, and test it in a project with
+`django_superapp update superapp/apps/<app> --to <your-branch>` (see
+[Choosing a version](/update-from-templates#choosing-a-version)).
+
+## What a good template pull request has
+
+- **Generic changes only.** Project names, colours and customer settings stay in the project. If the project had to
+  edit the copy to configure it, add a setting with a safe default instead.
+- **Compatibility.** Other projects run older versions: keep public names working and deprecate instead of deleting.
+  List new settings, migrations, dependency bumps and behaviour changes in a compatibility section.
+- **Commit messages the changelog is generated from.** `type(scope)!: summary` subjects (Conventional Commits) and an
+  `Upgrade-note:` trailer for every manual step projects need, `BREAKING CHANGE:` when something breaks. The
+  template's commit-lint check fails the pull request otherwise. For example:
+
+  ```text
+  fix(admin): login form keeps the email after a failed attempt
+
+  Upgrade-note: remove your copy's override of templates/admin/login.html
+  ```
+- **One commit per concern**, its body saying why; formatting in its own `style:` commit.
+- **Checks.** Ruff clean with line length 120, `manage.py check` and `makemigrations --check` in a project, the app's
+  tests, and a dependency scan when requirements change. No `.env` files or secrets.
+
+See [Building a good app](/app-guidelines) for the conventions behind these points.
+
+## Publish a new template
+
+<Steps>
+### Start from a working app or project
+
+For an app, start from an app in your project (or from the
+[sample app](https://github.com/superapp-labs/django-superapp-sample-app)); for a project template, from the
+[default project](https://github.com/superapp-labs/django-superapp-default-project). Put it in its own repository,
+for example `django-superapp-<name>`.
+
+### Add `copier.yml` and the answers file
+
+Restate copier's default excludes, as shown in [Make it reusable](/app-guidelines#make-it-reusable), and copy
+`{{_copier_conf.answers_file}}.jinja` from an existing template.
+
+### Document it
+
+A README with the `django_superapp add-app <name> --template <URL>` (or `new-project ... --template`) command and the
+expected name, the settings the app reads, and known issues. Take the release and commit-lint workflows and the
+`CHANGELOG.md` index from an existing template, so the changelog is generated from your commits (see
+[Make it reusable](/app-guidelines#make-it-reusable)).
+
+### Tag a release
+
+```shell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Copier records the tag in each project's `.copier-answers.yml` and updates to newer tags.
+
+### Try it
+
+```shell
+django_superapp add-app <name> --template https://github.com/<you>/django-superapp-<name>
+```
+
+### Share it
+
+Announce it in [GitHub Discussions](https://github.com/superapp-labs/django-superapp/discussions/new?category=new-community-apps)
+(projects: [new community projects](https://github.com/superapp-labs/django-superapp/discussions/new?category=new-community-projects)).
+</Steps>

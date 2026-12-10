@@ -1,0 +1,36 @@
+---
+description: Make admin fields read-only depending on the user's permissions with get_readonly_fields.
+---
+
+import Image from 'next/image'
+
+# Read-only fields
+
+To let only some users edit a field, declare a permission on the model and add the field to the read-only fields for
+everyone else.
+
+<Image src="/assets/docs/admin-portal/readonly-field.png" alt="Read-only field in the admin" width={800} height={800} className={'mt-3'} />
+
+```py filename="superapp/apps/<app>/models/customer.py"
+class Customer(models.Model):
+    erp_id = models.CharField(max_length=50, blank=True)
+
+    class Meta:
+        permissions = [("change_erp_id", "Can change ERP ID")]
+```
+
+```py filename="superapp/apps/<app>/admin/customer.py"
+@admin.register(Customer, site=superapp_admin_site)
+class CustomerAdmin(SuperAppModelAdmin):
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if not request.user.has_perm("<app>.change_erp_id"):
+            readonly_fields = (*readonly_fields, "erp_id")
+        return readonly_fields
+```
+
+A new permission needs a migration: `make makemigrations && make migrate`.
+
+## Useful resources
+
+- [`ModelAdmin.get_readonly_fields`](https://docs.djangoproject.com/en/5.2/ref/contrib/admin/#django.contrib.admin.ModelAdmin.get_readonly_fields)

@@ -1,2 +1,28 @@
 [build-system]
 requires = ["setuptools", "wheel"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+exclude = [".git", "venv", ".venv", "build", "dist", "docs/node_modules"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # Pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["django_superapp"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,73 @@
+{
+  "projects": {
+    "default": {
+      "name": "Default",
+      "description": "The default project",
+      "repo": "https://github.com/superapp-labs/django-superapp-default-project.git",
+      "branch": "main",
+      "default": true
+    }
+  },
+  "apps": {
+    "default": {
+      "name": "New app",
+      "description": "Starting point for a new app: add-app <name> without --template renders it with app_name=<name>",
+      "repo": "https://github.com/superapp-labs/django-superapp-sample-app.git",
+      "branch": "main"
+    },
+    "admin_portal": {
+      "name": "Admin Portal",
+      "description": "Admin site at /portal/ built on django-unfold",
+      "repo": "https://github.com/superapp-labs/django-superapp-admin-portal.git",
+      "branch": "main"
+    },
+    "authentication": {
+      "name": "Authentication",
+      "description": "Custom user model, groups and permissions, django-allauth login pages",
+      "repo": "https://github.com/superapp-labs/django-superapp-authentication.git",
+      "branch": "main"
+    },
+    "tasks": {
+      "name": "Tasks",
+      "description": "Celery workers and beat, task results and schedules in the admin",
+      "repo": "https://github.com/superapp-labs/django-superapp-tasks.git",
+      "branch": "main"
+    },
+    "backups": {
+      "name": "Backups",
+      "description": "Database and media backups to S3, restores from the admin (needs tasks)",
+      "repo": "https://github.com/superapp-labs/django-superapp-backups.git",
+      "branch": "main"
+    },
+    "graphql": {
+      "name": "GraphQL",
+      "description": "GraphQL API with Strawberry",
+      "repo": "https://github.com/superapp-labs/django-superapp-graphql.git",
+      "branch": "main"
+    },
+    "multi_tenant": {
+      "name": "Multi Tenant",
+      "description": "Tenants with django-multitenant",
+      "repo": "https://github.com/superapp-labs/django-superapp-multi-tenant.git",
+      "branch": "main"
+    },
+    "email": {
+      "name": "Email",
+      "description": "IMAP sync and SMTP sending",
+      "repo": "https://github.com/superapp-labs/django-superapp-email.git",
+      "branch": "main"
+    },
+    "whatsapp": {
+      "name": "WhatsApp",
+      "description": "WhatsApp Business API messages and webhooks",
+      "repo": "https://github.com/superapp-labs/django-superapp-whatsapp.git",
+      "branch": "main"
+    },
+    "sample_app": {
+      "name": "Sample App",
+      "description": "Minimal app to start a new app template from",
+      "repo": "https://github.com/superapp-labs/django-superapp-sample-app.git",
+      "branch": "main"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+---
+description: Add a custom page inside the admin portal (with its sidebar and login) through extend_superapp_admin_urlpatterns.
+---
+
+# Custom pages
+
+A custom admin page is a view that renders inside the admin portal, with its sidebar, login and the `admin:` URL
+namespace. Register it with a dict entry in the app's `extend_superapp_admin_urlpatterns` hook.
+
+## The view
+
+The admin portal calls the view with the admin's template context as second argument:
+
+```py filename="superapp/apps/<app>/views/report.py"
+from django.contrib.auth.mixins import PermissionRequiredMixin
+from django.shortcuts import render
+from django.views import View
+
+
+class ReportView(PermissionRequiredMixin, View):
+    permission_required = ["<app>.view_report"]
+
+    def get(self, request, context, **kwargs):
+        return render(request, "<app>/report.html", {**context, "total": 42})
+```
+
+```html filename="superapp/apps/<app>/templates/<app>/report.html"
+{% extends "unfold/layouts/base.html" %}
+{% load i18n %}
+
+{% block content %}
+  <h1>{% trans "Report" %}</h1>
+  <p>{{ total }}</p>
+{% endblock %}
+```
+
+## The URL
+
+```py filename="superapp/apps/<app>/urls.py"
+from superapp.apps.<app>.views.report import ReportView
+
+
+def extend_superapp_urlpatterns(main_urlpatterns):
+    pass
+
+
+def extend_superapp_admin_urlpatterns(main_admin_urlpatterns):
+    main_admin_urlpatterns += [
+        {"path": "report/", "view": ReportView, "name": "report"},
+    ]
+```
+
+The page is served at `/portal/report/`. Don't use an empty `path`: it would replace the admin index.
+
+## The sidebar entry
+
+```py filename="superapp/apps/<app>/settings.py"
+main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [
+    {
+        "title": _("Reports"),
+        "items": [
+            {
+                "title": _("Report"),
+                "icon": "monitoring",
+                "link": reverse_lazy("admin:report"),
+                "permission": lambda request: request.user.has_perm("<app>.view_report"),
+            },
+        ],
+    },
+]
+```

@@ -3,5 +3,7 @@ wheel==0.43.0
 twine==5.1.0
 Django>=5.0.0
 click>=8.1.7
-copier>=9.2.0
+copier==9.19.1
 sysrsync>=1.1.1
+pytest>=8.0
+ruff==0.8.6

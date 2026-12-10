@@ -1,0 +1,288 @@
+---
+description: Guidelines for apps that are easy to configure, update and share - layout, hooks, settings with safe defaults, admin conventions, migrations, templates, testing and security defaults.
+---
+
+# Building a good app
+
+These guidelines keep an app easy to configure, safe to update from its template, and reusable in other projects.
+They only cover what is specific to django-superapp; general Django practice still applies. In a project, run
+`django_superapp docs` to get this page and the rest of the docs as local files in `.superapp/docs/` (start with its
+`llms.txt`).
+
+## Layout
+
+One module per thing, grouped by kind, each package exporting its contents from `__init__.py`:
+
+| To … | Do it like this |
+|---|---|
+| register the app and its settings | `settings.py`: `extend_superapp_settings(main_settings)` |
+| add URLs | `urls.py`: `extend_superapp_urlpatterns(main_urlpatterns)`; admin pages in `extend_superapp_admin_urlpatterns(main_admin_urlpatterns)` |
+| store something | `models/<model_name>.py`, exported from `models/__init__.py` |
+| show it in the admin | `admin/<model_name>.py`, imported from `admin/__init__.py` |
+| put business logic somewhere | `services/<service_name>.py`; views, admin actions and tasks call services |
+| run work in the background | `tasks/<task_name>.py` (Celery) |
+| react to a save | `signals/<model_name>.py`, imported from `AppConfig.ready()` |
+| serve a page | `views/<view_name>.py`, templates in `templates/<app>/` |
+| add a management command | `management/commands/<command>.py` |
+| read configuration | Settings with safe defaults, see [below](#configure-through-settings); environment variables only in a `settings.py` |
+| add a dependency | The app's own `requirements.txt`, pinned exactly (`package==X.Y.Z`) |
+| show text to users | `gettext_lazy` / `gettext` (`_("…")`) |
+| run JavaScript on a page | A static file, or `<script nonce="{{ csp_nonce }}">`; Alpine expressions the CSP build can run, logic in `Alpine.data` components (see [Content Security Policy](/admin-portal/configuration#content-security-policy)) |
+
+`admin/__init__.py` must import its modules: Django's admin autodiscovery imports `<app>.admin` and nothing below it.
+
+## Extend, don't replace
+
+Hooks receive settings and URL lists that other apps also change. Add to them; don't rebuild them:
+
+```py filename="superapp/apps/reports/settings.py"
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.reports"]
+    main_settings["MIDDLEWARE"] += ["superapp.apps.reports.middleware.ReportTimingMiddleware"]
+    main_settings["UNFOLD"]["SIDEBAR"]["navigation"] += [...]
+```
+
+- Apps load in alphabetical order. An app that changes a setting another app creates must sort after it.
+- The project's own `superapp/settings.py` and `urls.py` stay generic: an app never asks projects to edit them, beyond
+  setting the options it documents.
+
+## Configure through settings
+
+Projects use shared apps as copies. Every edit inside the copy conflicts with the next template update, so anything a
+project may want to change becomes a setting with a safe default:
+
+```py filename="superapp/apps/reports/settings.py"
+from django.utils.translation import gettext_lazy as _
+
+
+def extend_superapp_settings(main_settings):
+    main_settings["INSTALLED_APPS"] += ["superapp.apps.reports"]
+
+    # The project sets these before extend_superapp_settings runs; the defaults are safe without them.
+    main_settings.setdefault("SUPERAPP_REPORTS_PAGE_SIZE", 50)
+    title = main_settings.get("SUPERAPP_SITE_NAME", _("SuperApp"))
+
+    # Third-party options: setdefault, so a value the project already defined wins.
+    main_settings.setdefault("EXPORT_FORMATS", ["csv"])
+```
+
+```py filename="superapp/settings.py (project)"
+SUPERAPP_SITE_NAME = "Acme"  # before extend_superapp_settings(...)
+```
+
+- Prefix the app's own settings with `SUPERAPP_` and list each one in the README with its default and effect.
+- A setting configures (a size, a limit, a name, a host); it is not an on/off switch for a feature. Features are on:
+  a switch is only for a choice a project really has to make (open sign-up, for example), because every switch is
+  a second code path to test and keep working.
+- Read environment variables only in a `settings.py`, and add each one to the project's `.env.example`.
+- Pages load nothing from another host: vendor third-party browser files into the app's static folder at an exact
+  version, listed in the app's `vendor.json` (package, version, licence, SHA-256) with `vendor.py` to check and
+  refresh them. Projects run without internet access.
+- When a project still has to edit the copy, that is a missing setting: add one to the template.
+- When project logic really must live in a shared copy, wrap it in `superapp: project-specific` and `superapp: end`
+  comments: `django_superapp contribute` never offers marked blocks (see
+  [Marking project-specific code](/contribute-back#marking-project-specific-code)).
+
+## Project-owned configuration
+
+Some configuration is too big for a setting, but still belongs to the project: a list of backup types, schedules,
+templates. Put it in a folder of the app that the template doesn't contain and `copier.yml` excludes. Git tracks it
+with the project's code, and copier never creates, overwrites or deletes it:
+
+```py filename="superapp/apps/backups/settings.py"
+DEFAULT_BACKUPS = {"all_models": {"schedule": None}}
+
+
+def extend_superapp_settings(main_settings):
+    try:
+        from .config import BACKUPS as project_backups  # project-owned, not in the template
+    except ImportError:
+        project_backups = {}
+    main_settings["BACKUPS"] = {**DEFAULT_BACKUPS, **main_settings.get("BACKUPS", {}), **project_backups}
+```
+
+```yaml filename="copier.yml"
+_exclude:
+  # ... copier's defaults, see "Make it reusable" below
+  - config
+```
+
+## Admin
+
+- Register on the admin portal's site with its base class:
+  ```py
+  from superapp.apps.admin_portal.admin import SuperAppModelAdmin
+  from superapp.apps.admin_portal.sites import superapp_admin_site
+
+  @admin.register(Invoice, site=superapp_admin_site)
+  class InvoiceAdmin(SuperAppModelAdmin):
+      autocomplete_fields = ["customer"]
+      secret_fields = ["api_token"]
+  ```
+- `autocomplete_fields` for every `ForeignKey` and `ManyToManyField`; the related admin needs `search_fields`.
+- Credentials go in `secret_fields` (masked input) in admin portal versions that have it; never in `list_display`.
+- Sidebar entries live in the app's `settings.py`, and every item has a `permission` callable. Items whose permission
+  fails are hidden, and so are empty groups. See [Sidebar navigation](/admin-portal/sidebar-navigation).
+- Admin pages that aren't a model use a `{"path", "view", "name"}` entry in `extend_superapp_admin_urlpatterns`; the
+  view renders inside the admin and checks its own permission. See [Custom pages](/admin-portal/custom-pages).
+
+## Migrations
+
+Who creates a migration depends on who owns the schema:
+
+- **A new app of the project's own** starts without migrations. `django_superapp add-app <name>` creates it from the
+  app template (an example model and `migrations/__init__.py` only) and prints the template's "After creating this
+  app" checklist. Rename or replace the example, then create the first migration in the project with
+  `make makemigrations`, and commit it with the app.
+- **A shared app** declares who owns its migrations in `superapp.yml` at the app's root, one line that is copied
+  into projects with the app and read by `django_superapp update`, `add-app` and `contribute`:
+
+  ```yaml
+  # Who owns this app's migrations, read by the django_superapp CLI.
+  migrations: shipped
+  ```
+
+  - **`migrations: shipped`**: the models are the same in every project (the authentication app's user model, the
+    admin portal's audit trail). The app ships its migrations, generated with `makemigrations` in a project, like any
+    Django package; copier copies and updates them, and projects apply them with `make migrate`. A foreign key to
+    `settings.AUTH_USER_MODEL` is fine here: Django resolves swappable models itself.
+  - **`migrations: project`**: the models depend on the project, so no single migration fits every project: a
+    foreign key to a model the project configures (the tenant model of multi-tenant), fields that exist only when
+    another app is installed, choices copied from settings. The app ships **no** migration files, only
+    `migrations/__init__.py`, and its `copier.yml` keeps copier out of the folder, on the first copy and on every
+    update:
+
+    ```yaml
+    _exclude:
+      # ...copier's defaults (setting _exclude replaces them)...
+      # The project generates and owns this app's migrations (superapp.yml: migrations: project).
+      - migrations/*
+      - "!migrations/__init__.py"
+    ```
+
+    Each project runs `make makemigrations` after adding or updating the app and commits the result; the CLI says
+    so after `add-app` and `update`, never touches the files (it undoes anything copier did there) and `contribute`
+    never offers them. Choices from settings work best as a callable (`choices=my_choices`): the generated
+    migration refers to the callable instead of copying one project's list.
+- Pick `project` as soon as one model depends on the project; a migration that branches on settings is a sign. To
+  switch an app that shipped migrations to `project`, delete the files from the app and add the exclusion in the
+  same release: projects keep the files they already have (copier deletes nothing that is excluded), and they are
+  the project's own from then on. Say so in an `Upgrade-note:`.
+- An app without models still says `migrations: shipped` (there is nothing to generate).
+- Edit an applied migration only to fix a broken one; anything else is a new migration.
+- Project-only models belong in a project app, not in a shared app's copy: extra migrations there collide with the
+  component's next migration. `update` notices a copy of a `shipped` app that has migrations of its own (made before
+  the app shipped them) and prints the one-time steps to switch to the app's chain.
+
+## Translations
+
+- Wrap every string a user sees: `gettext_lazy` at import time (models, settings, admin attributes), `gettext` in
+  functions.
+- Keep the app's translations with the app: run `django-admin makemessages -l de` inside the app folder, which writes
+  `superapp/apps/<app>/locale/`; Django finds it for every installed app.
+
+## Background work
+
+- Celery tasks live in `tasks/<task_name>.py` as `@shared_task`s and call services. The worker comes from the
+  [tasks app](/celery-tasks/getting-started); an app that needs it says so in its README.
+- Tasks run more than once (retries, duplicate deliveries): make them idempotent. Give periodic tasks an `expires` so a
+  stopped worker doesn't come back to a backlog.
+
+## Dependencies
+
+- List what the app imports in its own `requirements.txt`, including packages you import directly that another
+  dependency happens to install today.
+- Pin every entry exactly: `requests==2.32.3`, no version ranges; a git dependency names a tag or commit
+  (`git+https://github.com/acme/lib.git@v1.4.0`). The project's vulnerability scan (trivy) can then tell exactly what
+  is installed, and every environment installs the same thing. Raise the pins on purpose, one change at a time.
+- Optional integrations check for the package instead of requiring it: `importlib.util.find_spec("allauth")`.
+
+## Make it reusable
+
+A new app of the project's own has no `.copier-answers.yml`: it is the project's code from the first commit, and
+`django_superapp update --all` skips it. An app becomes a shared template when its repository has a `copier.yml`.
+Setting `_exclude` **replaces** copier's default excludes, so restate them:
+
+```yaml filename="copier.yml"
+_answers_relpath: ".copier-answers.yml"
+# Setting _exclude replaces copier's defaults, so they are listed here again.
+_exclude:
+  - copier.yml
+  - copier.yaml
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .github
+  - .DS_Store
+  - .idea
+  - .ruff_cache
+  - venv
+  # The template's own changelog: `django_superapp update` reads it from the template, projects don't need it.
+  - CHANGELOG.md
+  - changelog
+```
+
+Copy `{{_copier_conf.answers_file}}.jinja` from an existing template so projects get a `.copier-answers.yml`. Then:
+
+- **README**: the `django_superapp add-app <name> --template <URL>` command with the expected name, a table of
+  settings (name, default, effect) and known issues.
+- **Keep public names working.** Projects update at different times and import your classes and functions. Deprecate
+  instead of deleting: keep the old name as an alias or subclass, emit a `DeprecationWarning`, and remove it in a later
+  major release.
+- **The changelog comes from the commit messages.** Every commit subject follows
+  [Conventional Commits](https://www.conventionalcommits.org), `type(scope)!: summary`, and the release workflow turns
+  the commits since the last tag into `changelog/vX.Y.Z.md` and the GitHub release notes: `feat` → Added, `fix` →
+  Fixed, `perf` / `refactor` / `deps` → Changed, `security`, `deprecate`, `remove`, `docs` → their own sections;
+  `chore`, `ci`, `test`, `style` and `build` are left out. A trailer `Upgrade-note: <manual step>` (repeatable) lists
+  what a project must do by hand after updating, and `BREAKING CHANGE: <what breaks>` (or `!` after the type) marks a
+  breaking change, which also decides the version (breaking → major, `feat` → minor, otherwise patch). A commit-lint
+  check fails pull requests whose subjects don't follow the format. `CHANGELOG.md` is the generated index; never edit
+  the generated files. `django_superapp update` prints the files between the old and the new version after every
+  update:
+
+  ```text
+  feat(reports): SUPERAPP_REPORTS_PAGE_SIZE setting
+
+  Upgrade-note: run python manage.py makemigrations reports (Report.error is new)
+  ```
+- Apps that live only in a project keep a `CHANGELOG.md` too (the app template starts one), so the next person (or
+  agent) sees why the app is the way it is.
+- **One commit per concern**, its body saying why. A pull request names what changes for projects (new settings,
+  migrations, behaviour) under a compatibility heading; the manual steps go in `Upgrade-note:` trailers.
+- Tag releases (`v0.1.0`): copier records the tag as `_commit` and updates to the newest tag by default.
+
+## Test it
+
+- In a project that uses the app: `python manage.py check` and `python manage.py makemigrations --check --dry-run`.
+- An admin smoke test catches most breakage: as a superuser, open every changelist, add form and one change form, and
+  expect status 200. Run it with `python manage.py shell`, read-only:
+  ```py
+  from django.contrib.auth import get_user_model
+  from django.test import Client
+  from django.urls import reverse
+
+  from superapp.apps.admin_portal.sites import superapp_admin_site
+
+  client = Client(HTTP_HOST="localhost")
+  client.force_login(get_user_model().objects.filter(is_superuser=True).first())
+  for model in superapp_admin_site._registry:
+      for view in ("changelist", "add"):
+          url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_{view}")
+          print(client.get(url).status_code, url)
+  ```
+- Unit tests in the app's `tests/` run with `python manage.py test superapp.apps.<app>`. Prefer `SimpleTestCase` for
+  logic that needs no database.
+- Test the template itself: `django_superapp add-app <name> --template <path to your clone>` in a fresh project, and
+  `django_superapp update superapp/apps/<name> --to <branch>` in a copy of
+  a project that already uses it.
+
+## Security defaults
+
+- **Closed by default.** Anything that widens access is opt-in: self sign-up closed, new users not staff, public API
+  fields declared in code next to the resolver (for example a `@public` decorator) instead of in a settings list.
+- Every sidebar item has a `permission`; every custom page and API view checks permissions itself.
+- Secrets come from the environment; never commit them, never log them (log user IDs, not emails or tokens).
+- Before pushing: `ruff check` and `ruff format --check` (line length 120), the project checks above, and a
+  vulnerability scan of dependencies and images (for example trivy, `make security-scan` where the project template
+  has it).

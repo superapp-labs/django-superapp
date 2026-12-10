@@ -1,55 +1,45 @@
-import { Steps } from 'nextra/components'
+---
+description: Translate an app - mark strings, keep the app's locale folder with the app, and compile messages.
+---
 
 # Translations
-If you want to add translations to your app, you can do so by following the steps below.
 
-## Instructions
-<Steps>
-    ### Configure Localization
-    Add the following to your `settings.py` file:
-    ```py filename="superapp/apps/<your_app_name>/settings.py"
-    import os
+The project's `superapp/settings.py` sets `LANGUAGE_CODE`, `LANGUAGES` and `LOCALE_PATHS`; apps don't change them.
 
-    from django.urls import reverse_lazy
-    from django.utils.translation import gettext_lazy as _
+## Mark strings
 
-    def extend_superapp_settings(main_settings):
-        ######################################################################
-        # Localization
-        # Docs: https://docs.djangoproject.com/en/5.0/topics/i18n/translation/
-        ######################################################################
+```py
+from django.utils.translation import gettext, gettext_lazy as _
 
-        main_settings['LANGUAGE_CODE'] = "en"
-        main_settings['TIME_ZONE'] = "Europe/Berlin"
-        main_settings['USE_I18N'] = True
-        main_settings['USE_TZ'] = True
-        main_settings['LANGUAGES'] = (
-            ("en", _("English")),
-            ("de", _("German")),
-        )
-        main_settings['LOCALE_PATHS'] = [os.path.join(BASE_DIR, 'locale')]
+title = models.CharField(_("title"), max_length=200)  # import time: gettext_lazy
+messages.success(request, gettext("Saved."))          # request time: gettext
+```
 
-    ```
+In templates: `{% load i18n %}` and `{% trans "Report" %}`.
 
-    ### Generate locale files
-    ```shell
-    mkdir -p site-packages
-    ln -s /usr/local/lib/python3.11/site-packages/unfold site-packages/unfold
-    ln -s /usr/local/lib/python3.11/site-packages/django site-packages/django
-    python manage.py makemessages -l de -l en -i venv -s
-    rm -r site-packages
-    ```
+## Create the message files
 
-    ### Update the translations
-    Please review and update all translations in the `locale` folder.
+Run `makemessages` from inside the app folder, so the app's translations stay with the app in
+`superapp/apps/<app>/locale/`. Django finds the `locale/` folder of every installed app:
 
-    ### Compile messages
-    ```shell
-    python manage.py compilemessages
-    ```
-</Steps>
+```shell
+make web-bash
+cd superapp/apps/<app>
+mkdir -p locale
+django-admin makemessages -l de
+```
 
-### Useful Resources
+Translate the entries in `locale/de/LC_MESSAGES/django.po`.
 
-- [Django Translations](https://docs.djangoproject.com/en/5.0/topics/i18n/translation/)
-- [Unfold Model Translations](https://github.com/unfoldadmin/django-unfold?tab=readme-ov-file#django-modeltranslation)
+## Compile
+
+```shell
+make compilemessages
+```
+
+Commit the `.po` files. Whether `.mo` files are committed or built in the Docker image is the project's choice.
+
+## Useful resources
+
+- [Django translations](https://docs.djangoproject.com/en/5.2/topics/i18n/translation/)
+- [Unfold and django-modeltranslation](https://unfoldadmin.com/docs/integrations/django-modeltranslation/)

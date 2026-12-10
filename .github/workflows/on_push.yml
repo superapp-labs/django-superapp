@@ -1,0 +1,181 @@
+# Release on every merge to main. The notes come from the commits since the last tag (Conventional Commits:
+# `type(scope)!: summary`, with `Upgrade-note:` and `BREAKING CHANGE:` trailers), plus any optional
+# changelog/unreleased/*.md files. Writes changelog/vX.Y.Z.md, regenerates the CHANGELOG.md index, commits
+# "Release vX.Y.Z", tags it and publishes a GitHub release with the same notes.
+# Version: breaking -> major (minor while 0.x), feat -> minor, else patch; the pull request labels `release:minor` /
+# `release:major` override. A commit with [skip ci] doesn't run this.
+name: Release on merge
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    # The release commit itself must not release again (GITHUB_TOKEN pushes don't trigger runs; this guards manual pushes).
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release v') }}
+    runs-on: ubuntu-latest
+    steps:
+      # Check out the current main, not the merge commit: runs are queued one at a time, and a merge that landed
+      # while this run waited already has its release commit on main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'EOF'
+          import datetime, glob, json, os, re, subprocess, time
+
+          SECTIONS = ["Breaking changes", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security", "Documentation", "Other changes", "Upgrade notes"]
+
+          def sh(*args, check=True):
+              return subprocess.run(args, check=check, capture_output=True, text=True).stdout.strip()
+
+          def vkey(v):
+              return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+          tags = [t for t in sh("git", "tag", "--list", "v*").split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+          major, minor, patch = max((vkey(t) for t in tags), default=(0, 0, 0))
+
+          # Right after a merge GitHub may not have linked the commit to its pull request yet: retry, then fall back to
+          # the number in the merge commit message ("Merge pull request #7 ..." or a squash title ending in "(#7)").
+          pr = None
+          for attempt in range(4):
+              pulls = json.loads(sh("gh", "api", f"repos/{os.environ['REPO']}/commits/{os.environ['SHA']}/pulls", check=False) or "[]")
+              pr = next((p for p in pulls if p.get("merged_at")), pulls[0] if pulls else None)
+              if pr:
+                  break
+              time.sleep(5)
+          if not pr:
+              message = sh("git", "log", "-1", "--format=%B")
+              found = re.search(r"Merge pull request #(\d+)", message) or re.search(r"\(#(\d+)\)\s*$", message.splitlines()[0] if message else "")
+              if found:
+                  pr = json.loads(sh("gh", "api", f"repos/{os.environ['REPO']}/pulls/{found.group(1)}", check=False) or "null")
+          # Commits since the last tag (merge and release commits left out), parsed as Conventional Commits.
+          TYPES = {"feat": "Added", "fix": "Fixed", "perf": "Changed", "refactor": "Changed", "deps": "Changed",
+                   "security": "Security", "deprecate": "Deprecated", "remove": "Removed", "docs": "Documentation"}
+          SKIP = {"chore", "ci", "test", "tests", "style", "build"}
+          last = max(tags, key=vkey) if tags else None
+          span = f"{last}..HEAD" if last else "HEAD"
+          raw = sh("git", "log", "--no-merges", "--format=%H%x1f%B%x1e", span)
+          entries = {}
+          upgrade_notes, breaking_notes, other = [], [], []
+          has_feat = has_breaking = False
+          for record in filter(None, (r.strip() for r in raw.split("\x1e"))):
+              sha, _, message = record.partition("\x1f")
+              subject = message.strip().splitlines()[0] if message.strip() else ""
+              if re.match(r"^(Release v\d|Merge (pull request|branch|remote-tracking))", subject) or "[skip ci]" in message:
+                  continue  # release commits and repository tooling commits stay out of the notes
+              m = re.match(r"^(\w+)(?:\(([^)]+)\))?(!)?:\s*(.+)$", subject)
+              notes = re.findall(r"(?mi)^Upgrade-note:\s*(.+)$", message)
+              breaks = re.findall(r"(?mi)^BREAKING[ -]CHANGE:\s*(.+)$", message)
+              upgrade_notes += notes
+              if not m:
+                  other.append(f"- {subject} ({sha[:7]})")
+                  continue
+              kind, scope, bang, summary = m.group(1).lower(), m.group(2), m.group(3), m.group(4).strip()
+              text = f"- {'**' + scope + ':** ' if scope else ''}{summary} ({sha[:7]})"
+              if bang or breaks:
+                  has_breaking = True
+                  breaking_notes.append(text if not breaks else f"- {breaks[0]} ({sha[:7]})")
+              if kind == "feat":
+                  has_feat = True
+              if kind in SKIP:
+                  continue
+              entries.setdefault(TYPES.get(kind, "Changed"), []).append(text)
+
+          labels = {label["name"] for label in (pr or {}).get("labels", [])}
+          if "release:major" in labels or (has_breaking and major > 0):
+              major, minor, patch = major + 1, 0, 0
+          elif "release:minor" in labels or has_breaking or has_feat:
+              minor, patch = minor + 1, 0
+          else:
+              patch += 1
+          version = f"v{major}.{minor}.{patch}"
+          today = datetime.date.today().isoformat()
+          ref = f" (#{pr['number']})" if pr else ""
+
+          # Merge the unreleased files section by section ("## Added", ..., "## Upgrade notes").
+          fragments = sorted(f for f in glob.glob("changelog/unreleased/*.md") if os.path.basename(f) != "README.md")
+          merged = {name: [] for name in SECTIONS}
+          merged["Breaking changes"] = breaking_notes
+          for name, lines in entries.items():
+              merged.setdefault(name, []).extend(lines)
+          merged["Upgrade notes"] = [f"- {n.strip()}" for n in upgrade_notes]
+          if other:
+              merged["Other changes"] = other
+          for path in fragments:
+              current = "Changed"
+              for line in open(path).read().splitlines():
+                  heading = re.match(r"^#{2,3}\s+(.+?)\s*$", line)
+                  if heading:
+                      title = heading.group(1).strip()
+                      current = next((s for s in SECTIONS if s.lower() == title.lower()), title)
+                      merged.setdefault(current, [])
+                  elif line.strip():
+                      merged.setdefault(current, []).append(line.rstrip())
+          for name in merged:
+              merged[name] = [line for line in merged[name] if not (name == "Upgrade notes" and line.strip("- ").lower() == "none")] if any(
+                  line.strip("- ").lower() != "none" for line in merged[name]) else merged[name]
+          if not any(merged.values()):
+              title = pr["title"] if pr else sh("git", "log", "-1", "--format=%s")
+              merged["Changed"] = [f"- {title}{ref}"]
+          if not merged.get("Upgrade notes"):
+              merged["Upgrade notes"] = ["- None"]
+          order = SECTIONS + [name for name in merged if name not in SECTIONS]
+          body = "\n\n".join(f"## {name}\n" + "\n".join(merged[name]) for name in order if merged.get(name))
+          os.makedirs("changelog/unreleased", exist_ok=True)
+          open(f"changelog/{version}.md", "w").write(f"# {version} - {today}{ref}\n\n{body}\n")
+          for path in fragments:
+              sh("git", "rm", "-q", path)
+          keep = "changelog/unreleased/.gitkeep"
+          if not os.path.exists(keep):
+              open(keep, "w").close()
+
+          # Regenerate the index: the instructions stay, the version table is rebuilt from changelog/v*.md.
+          index = open("CHANGELOG.md").read() if os.path.exists("CHANGELOG.md") else "# Changelog\n"
+          head = index.split("\n| Version |", 1)[0].rstrip() + "\n"
+          rows = []
+          for path in sorted(glob.glob("changelog/v*.md"), key=lambda p: vkey(os.path.basename(p)), reverse=True):
+              first = open(path).readline().strip().lstrip("# ")
+              m = re.match(r"(v[\d.]+)\s*-\s*(\S+)\s*(?:\((#\d+)\))?", first)
+              v, date, number = (m.group(1), m.group(2), m.group(3) or "") if m else (os.path.basename(path)[:-3], "", "")
+              rows.append(f"| [{v}]({path}) | {date} | {number} |")
+          for path in sorted(glob.glob("changelog/*.md")):
+              if not re.match(r"changelog/v\d", path):
+                  rows.append(f"| [{os.path.basename(path)[:-3]}]({path}) | | |")
+          open("CHANGELOG.md", "w").write(head + "\n| Version | Date | Pull request |\n|---|---|---|\n" + "\n".join(rows) + "\n")
+
+          sh("git", "config", "user.name", "github-actions[bot]")
+          sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+          if os.path.exists("setup.cfg"):  # the package version follows the tag, so installs from git match it
+              cfg = re.sub(r"(?m)^version = .*$", f"version = {version[1:]}", open("setup.cfg").read(), count=1)
+              open("setup.cfg", "w").write(cfg)
+              sh("git", "add", "setup.cfg")
+          sh("git", "add", "CHANGELOG.md", f"changelog/{version}.md", keep)
+          sh("git", "commit", "-m", f"Release {version}")
+          sh("git", "tag", "-a", version, "-m", f"{version}: see changelog/{version}.md for the changes and upgrade notes.")
+          # Branch and tag go together or not at all; if main moved meanwhile, rebase onto it and retry.
+          for attempt in range(4):
+              pushed = subprocess.run(["git", "push", "--atomic", "origin", "HEAD:main", f"refs/tags/{version}"])
+              if pushed.returncode == 0:
+                  break
+              if attempt == 3:
+                  raise SystemExit("push failed after retries")
+              time.sleep(3)
+              sh("git", "fetch", "origin", "main")
+              sh("git", "rebase", "origin/main")
+              sh("git", "tag", "-f", "-a", version, "-m", f"{version}: see changelog/{version}.md for the changes and upgrade notes.")
+          open("release-notes.md", "w").write(body + "\n")
+          sh("gh", "release", "create", version, "--verify-tag", "--title", version, "--notes-file", "release-notes.md")
+          print(f"Released {version}{ref}")
+          EOF
