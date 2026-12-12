@@ -14,25 +14,29 @@ django_superapp add-app crm --template https://github.com/acme/django-superapp-c
 ```
 
 - The apps in the table below are known by name.
+- Some apps need another app: add-app adds it first when the project doesn't have it yet, and says so. The admin
+  portal and `email` need each other (the email app sends the platform's mail, password resets included, and shows
+  its inbox in the admin portal), so adding either one adds both; `backups` needs `tasks`. `update` warns about an
+  app whose required app is missing and prints the `add-app` command that adds it.
 - Any other name creates a new app from the new-app template (the starting point with the conventions from
   [Building a good app](/app-guidelines)), with `app_name` set to the name. Afterwards add-app prints the checklist
   from the new app's README ("After creating this app").
 - `--template` takes any other template (a git URL, `gh:<owner>/<repo>` or a local path), `--version` a tag or
   branch, and `--data key=value` answers the template's other questions (in a terminal they are asked).
-- The defaults live in the CLI's `superapp_templates.json`; `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app
-  template.
+- The defaults live in the CLI's `superapp_templates.json` (each app's template, and the apps it `requires`);
+  `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app template.
 
 ## App templates
 
 | Folder | Template | What it adds |
 |---|---|---|
-| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. |
+| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. Comes with `email`: they need each other. |
 | `authentication` | [django-superapp-authentication](https://github.com/superapp-labs/django-superapp-authentication) | Custom user model, groups and permissions, django-allauth login pages. |
 | `tasks` | [django-superapp-tasks](https://github.com/superapp-labs/django-superapp-tasks) | Celery workers and beat, with task results and schedules in the admin. |
 | `backups` | [django-superapp-backups](https://github.com/superapp-labs/django-superapp-backups) | Database and media backups to S3 and restores from the admin. Needs `tasks`. |
 | `graphql` | [django-superapp-graphql](https://github.com/superapp-labs/django-superapp-graphql) | GraphQL API with Strawberry. |
 | `multi_tenant` | [django-superapp-multi-tenant](https://github.com/superapp-labs/django-superapp-multi-tenant) | Tenants with django-multitenant, plus tenant-aware dump and load commands. |
-| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. |
+| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. Comes with `admin_portal`: they need each other. Receiving mail and the inbox need the `tasks` app (Celery). |
 | `whatsapp` | [django-superapp-whatsapp](https://github.com/superapp-labs/django-superapp-whatsapp) | WhatsApp Business API messages and webhooks. |
 
 More templates live in the [superapp-labs](https://github.com/superapp-labs) organization; each README names the

@@ -39,6 +39,10 @@ template itself at the new version, its `changelog/vX.Y.Z.md` files (generated f
 on every release; plus `changelog/unreleased/` notes when you update to a branch past the newest tag), so they show
 even when your copy doesn't contain the template's changelog. Older templates with a single `CHANGELOG.md` work too.
 
+It also warns about an app that needs another app the project doesn't have (the admin portal and `email` need each
+other, `backups` needs `tasks`), with the command that adds it: `Warning: admin_portal requires email, which this
+project doesn't have. Add it: django_superapp add-app email`.
+
 ```text
 superapp/apps/admin_portal: v0.0.29 -> v0.0.30
   Changes v0.0.29 -> v0.0.30 (changelog/ of the template):

@@ -125,8 +125,9 @@ def test_known_apps_need_no_template(project, monkeypatch):
     calls = []
     monkeypatch.setattr("copier.run_copy", lambda src, dst, **kw: calls.append((src, dst)))
     run("add-app", "admin_portal", cwd=project)
-    assert calls[0][0] == templates.known_apps()["admin_portal"]
-    assert calls[0][1].endswith("superapp/apps/admin_portal")
+    assert calls[-1][0] == templates.known_apps()["admin_portal"]
+    assert calls[-1][1].endswith("superapp/apps/admin_portal")
+    assert calls[0][0] == templates.known_apps()["email"]  # admin_portal requires it
 
 
 def test_update_shows_versions_and_changelog_with_upgrade_notes(project, templates_v1):

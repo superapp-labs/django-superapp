@@ -43,7 +43,7 @@ TOP_EPILOG = """\b
 Typical workflow:
   django_superapp new-project ./my_superapp      create a project
   cd my_superapp && git init && git add -A && git commit -m "chore: create project"
-  django_superapp add-app admin_portal           add a shared app by name
+  django_superapp add-app admin_portal           add a shared app by name (and the apps it requires)
   django_superapp add-app billing                create a new app of your own (new-app template)
   django_superapp update --all                   later: newer template versions, with their upgrade notes
   django_superapp contribute superapp/apps/admin_portal

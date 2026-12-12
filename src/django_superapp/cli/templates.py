@@ -27,13 +27,15 @@ from typing import Iterator, List, Optional, Tuple
 import click
 import yaml
 
-from . import migrations
+from . import migrations, requires
 from .docs import find_project_root
 
 ANSWERS_FILE = ".copier-answers.yml"
 TEMPLATES_FILE = Path(__file__).resolve().parent.parent / "superapp_templates.json"
 APP_TEMPLATE_ENV = "DJANGO_SUPERAPP_APP_TEMPLATE"
 PROJECT_TEMPLATE_ENV = "DJANGO_SUPERAPP_PROJECT_TEMPLATE"
+# The apps new-project suggests; the apps they require (superapp_templates.json) come with them.
+STARTER_APPS = ("admin_portal", "authentication")
 
 
 def known_templates() -> dict:
@@ -50,9 +52,14 @@ def default_project_template() -> str:
     return os.environ.get(PROJECT_TEMPLATE_ENV) or entry.get("repo", "")
 
 
+def known_app_entries() -> dict:
+    """Known app names -> their superapp_templates.json entry (without the "default" entry)."""
+    return {name: entry for name, entry in known_templates().get("apps", {}).items() if name != "default"}
+
+
 def known_apps() -> dict:
     """Known app names -> template URL (without the "default" entry)."""
-    return {name: entry["repo"] for name, entry in known_templates().get("apps", {}).items() if name != "default"}
+    return {name: entry["repo"] for name, entry in known_app_entries().items()}
 
 
 def default_app_template() -> str:
@@ -102,6 +109,8 @@ def new_project(directory, template, ref):
 
     Copies the project template into DIRECTORY (Django settings, Docker files, Makefile) and records the template and
     its version in DIRECTORY/.copier-answers.yml, so `django_superapp update` can bring in newer versions later.
+    Then it prints the next steps: an add-app command for each app a project starts with (admin_portal,
+    authentication), saying which required apps it adds too (email, with the admin portal).
 
     \b
     Examples:
@@ -130,10 +139,25 @@ def new_project(directory, template, ref):
         "Next:\n"
         f"  cd {directory}\n"
         '  git init && git add -A && git commit -m "chore: create project"   # updates need a git repository\n'
-        "  django_superapp add-app admin_portal\n"
-        "  django_superapp add-app authentication\n"
-        "  make setup-sample-env && make start-docker && make migrate && make createsuperuser"
+        + "".join(f"  {line}\n" for line in starter_app_commands())
+        + "  make setup-sample-env && make start-docker && make migrate && make createsuperuser"
     )
+
+
+def starter_app_commands() -> List[str]:
+    """One add-app command for each of STARTER_APPS that an earlier command doesn't add already, each saying which
+    required apps it adds too."""
+    apps = known_app_entries()
+    added = set()
+    commands = []
+    for name in STARTER_APPS:
+        if name in added:
+            continue
+        brings = [app for app in requires.install_order(apps, [name]) if app not in added and app != name]
+        added.update([name, *brings])
+        note = f"   # also adds {and_list(brings)}, which it needs" if brings else ""
+        commands.append(f"django_superapp add-app {name}{note}")
+    return commands
 
 
 def parse_data(values) -> dict:
@@ -199,15 +223,18 @@ def add_app(name, template, ref, data_values, project_dir):
     README ("After creating this app"), or a short generic list. An app whose superapp.yml says `migrations: project`
     comes without migration files: create them in the project with `make makemigrations` and commit them.
 
+    An app that needs other apps (its `requires` in superapp_templates.json: admin_portal and email need each other,
+    backups needs tasks) comes with them: add-app first adds each required app the project doesn't have yet (and the
+    apps those need), from its known template at its newest version, and says which and why. --template, --version
+    and --data apply to NAME only.
+
     \b
     Examples:
       django_superapp add-app billing                      a new app from the new-app template
-      django_superapp add-app admin_portal                 a known shared app
+      django_superapp add-app admin_portal                 a known shared app (and email, which it needs)
       django_superapp add-app tasks --version v0.0.9
       django_superapp add-app crm --template https://github.com/acme/django-superapp-crm --data use_celery=true
     """
-    from copier import run_copy
-
     if not name.isidentifier():
         raise click.BadParameter(f"'{name}' isn't a valid Python package name (letters, digits, _).", param_hint="NAME")
     template = template or known_apps().get(name) or default_app_template()
@@ -222,6 +249,44 @@ def add_app(name, template, ref, data_values, project_dir):
     if target.exists():
         raise click.ClickException(f"{target} exists already. For a newer version: django_superapp update {target}")
     data = {"app_name": name, **parse_data(data_values)}
+    required = required_apps_to_add(name, project)
+    tracked = []
+    for app, why in required:
+        click.echo(why)
+        tracked.append(copy_app(app, known_apps()[app], None, {"app_name": app}, project))
+    tracked.append(copy_app(name, template, ref, data, project))
+    added = [name, *(app for app, _ in required)]
+    message = f"feat: add the {name} app" if len(added) == 1 else f"feat: add the {and_list(added)} apps"
+    hint = f"  # include {ANSWERS_FILE} for updates" if any(tracked) else ""
+    click.echo(f'  git add -A && git commit -m "{message}"{hint}')
+
+
+def and_list(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def required_apps_to_add(name: str, project: Path) -> List[Tuple[str, str]]:
+    """(app, why) for each app NAME needs, directly or through other apps, that the project doesn't have yet, in the
+    order to add them (required apps first). Fails before anything is copied when one isn't a known app."""
+    apps = known_app_entries()
+    chain = requires.install_order(apps, [name])
+    found = []
+    for app in requires.missing_for(apps, project, name):
+        needers = requires.required_by(apps, app, chain)
+        verb = "requires" if len(needers) == 1 else "require"
+        if app not in apps:
+            raise click.ClickException(f"{and_list(needers)} {verb} {app}, which isn't a known app.")
+        found.append((app, f"{and_list(needers)} {verb} {app}, which this project doesn't have yet: adding it first."))
+    return found
+
+
+def copy_app(name: str, template: str, ref: Optional[str], data: dict, project: Path) -> bool:
+    """Copy an app template into superapp/apps/NAME and print what to do next, except the commit.
+
+    Returns whether the copy can be updated later (it has a .copier-answers.yml)."""
+    from copier import run_copy
+
+    target = project / "superapp" / "apps" / name
     try:
         run_copy(template, str(target), data=data, vcs_ref=ref, quiet=True, defaults=not sys.stdin.isatty())
     except Exception as e:
@@ -258,10 +323,7 @@ def add_app(name, template, ref, data_values, project_dir):
     if project_generated:
         for line in migrations.project_generated_notice(target, project, rel):
             click.echo(f"  {line}")
-    if answers:
-        click.echo(f'  git add -A && git commit -m "feat: add the {name} app"  # include {ANSWERS_FILE} for updates')
-    else:
-        click.echo(f'  git add -A && git commit -m "feat: add the {name} app"')
+    return bool(answers)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -560,6 +622,10 @@ def update(target, update_all, to, conflict):
     project root and then each app in superapp/apps, committing each update on its own ("Update <name> from <old> to
     <new>"), and stops at the first conflict with what to do next.
 
+    Afterwards it warns, without failing, about an updated app that requires another app (`requires` in
+    superapp_templates.json) the project doesn't have, with the add-app command that adds it. --all, or an update of
+    the project root, checks every app.
+
     \b
     Examples:
       django_superapp update superapp/apps/admin_portal
@@ -582,6 +648,8 @@ def update(target, update_all, to, conflict):
             click.echo("Review the changes (git diff), run your checks, then commit this update on its own.")
             if needs_migrations:
                 click.echo("Commit the migrations you generate for it in the same commit or right after.")
+        project = find_project_root(target)
+        warn_about_missing_requirements(project, apps_of(target, project))
         return
 
     if to:
@@ -616,3 +684,34 @@ def update(target, update_all, to, conflict):
             + f"{migrations.makemigrations_command(project, ' '.join(generate))}, then make migrate - "
             f"{', '.join(generate)} generate their migrations in this project (superapp.yml). Commit them."
         )
+    warn_about_missing_requirements(project, requires.installed_apps(project))
+
+
+def apps_of(target: Path, project: Optional[Path]) -> List[str]:
+    """The app `target` is (superapp/apps/<name>), else every app of the project (`target` is the project root)."""
+    if project is None:
+        return []
+    if target.parent == project / "superapp" / "apps":
+        return [target.name]
+    return requires.installed_apps(project)
+
+
+def warn_about_missing_requirements(project: Optional[Path], names: List[str]) -> None:
+    """Warn, without failing, about each app of `names` whose required app the project doesn't have."""
+    if project is None:
+        return
+    for app, required in requires.missing_requirements(known_app_entries(), project, names):
+        click.secho(
+            f"Warning: {app} requires {required}, which this project doesn't have. "
+            f"Add it: {add_app_command(project, required)}",
+            fg="yellow",
+            err=True,
+        )
+
+
+def add_app_command(project: Path, name: str) -> str:
+    """`django_superapp add-app NAME`, with --project when the current folder isn't inside the project."""
+    here = Path.cwd().resolve()
+    if project.resolve() in (here, *here.parents):
+        return f"django_superapp add-app {name}"
+    return f"django_superapp add-app {name} --project {os.path.relpath(project.resolve(), here)}"

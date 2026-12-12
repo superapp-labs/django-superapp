@@ -17,9 +17,10 @@
     },
     "admin_portal": {
       "name": "Admin Portal",
-      "description": "Admin site at /portal/ built on django-unfold",
+      "description": "Admin site at /portal/ built on django-unfold (needs email, which sends its mail)",
       "repo": "https://github.com/superapp-labs/django-superapp-admin-portal.git",
-      "branch": "main"
+      "branch": "main",
+      "requires": ["email"]
     },
     "authentication": {
       "name": "Authentication",
@@ -37,7 +38,8 @@
       "name": "Backups",
       "description": "Database and media backups to S3, restores from the admin (needs tasks)",
       "repo": "https://github.com/superapp-labs/django-superapp-backups.git",
-      "branch": "main"
+      "branch": "main",
+      "requires": ["tasks"]
     },
     "graphql": {
       "name": "GraphQL",
@@ -53,9 +55,10 @@
     },
     "email": {
       "name": "Email",
-      "description": "IMAP sync and SMTP sending",
+      "description": "IMAP sync and SMTP sending (needs admin_portal)",
       "repo": "https://github.com/superapp-labs/django-superapp-email.git",
-      "branch": "main"
+      "branch": "main",
+      "requires": ["admin_portal"]
     },
     "whatsapp": {
       "name": "WhatsApp",

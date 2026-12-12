@@ -158,10 +158,12 @@ command's `--help` explains its options with examples.
 ### Add the admin portal and authentication
 
 `add-app` copies an app template into `superapp/apps/<name>`; the name is also the app's Python package. The
-known apps need no template URL:
+known apps need no template URL. The admin portal and the email app need each other: the email app sends the
+platform's mail (password resets included) and shows its inbox in the admin portal. `add-app admin_portal` adds the
+email app first if the project doesn't have it, as `new-project` says:
 
 ```shell
-django_superapp add-app admin_portal
+django_superapp add-app admin_portal     # also adds email
 django_superapp add-app authentication
 ```
 
@@ -222,25 +224,29 @@ django_superapp add-app crm --template https://github.com/acme/django-superapp-c
 ```
 
 - The apps in the table below are known by name.
+- Some apps need another app: add-app adds it first when the project doesn't have it yet, and says so. The admin
+  portal and `email` need each other (the email app sends the platform's mail, password resets included, and shows
+  its inbox in the admin portal), so adding either one adds both; `backups` needs `tasks`. `update` warns about an
+  app whose required app is missing and prints the `add-app` command that adds it.
 - Any other name creates a new app from the new-app template (the starting point with the conventions from
   [Building a good app](https://django-superapp.bringes.io/app-guidelines)), with `app_name` set to the name. Afterwards add-app prints the checklist
   from the new app's README ("After creating this app").
 - `--template` takes any other template (a git URL, `gh:<owner>/<repo>` or a local path), `--version` a tag or
   branch, and `--data key=value` answers the template's other questions (in a terminal they are asked).
-- The defaults live in the CLI's `superapp_templates.json`; `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app
-  template.
+- The defaults live in the CLI's `superapp_templates.json` (each app's template, and the apps it `requires`);
+  `DJANGO_SUPERAPP_APP_TEMPLATE` sets another new-app template.
 
 ## App templates
 
 | Folder | Template | What it adds |
 |---|---|---|
-| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. |
+| `admin_portal` | [django-superapp-admin-portal](https://github.com/superapp-labs/django-superapp-admin-portal) | Admin site at `/portal/` built on django-unfold, with sidebar navigation and custom pages. Most other apps expect it. Comes with `email`: they need each other. |
 | `authentication` | [django-superapp-authentication](https://github.com/superapp-labs/django-superapp-authentication) | Custom user model, groups and permissions, django-allauth login pages. |
 | `tasks` | [django-superapp-tasks](https://github.com/superapp-labs/django-superapp-tasks) | Celery workers and beat, with task results and schedules in the admin. |
 | `backups` | [django-superapp-backups](https://github.com/superapp-labs/django-superapp-backups) | Database and media backups to S3 and restores from the admin. Needs `tasks`. |
 | `graphql` | [django-superapp-graphql](https://github.com/superapp-labs/django-superapp-graphql) | GraphQL API with Strawberry. |
 | `multi_tenant` | [django-superapp-multi-tenant](https://github.com/superapp-labs/django-superapp-multi-tenant) | Tenants with django-multitenant, plus tenant-aware dump and load commands. |
-| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. |
+| `email` | [django-superapp-email](https://github.com/superapp-labs/django-superapp-email) | IMAP sync and SMTP sending, with emails and accounts in the admin. Comes with `admin_portal`: they need each other. Receiving mail and the inbox need the `tasks` app (Celery). |
 | `whatsapp` | [django-superapp-whatsapp](https://github.com/superapp-labs/django-superapp-whatsapp) | WhatsApp Business API messages and webhooks. |
 
 More templates live in the [superapp-labs](https://github.com/superapp-labs) organization; each README names the
@@ -738,6 +744,10 @@ django_superapp update --all
 template itself at the new version, its `changelog/vX.Y.Z.md` files (generated from the template's commit messages
 on every release; plus `changelog/unreleased/` notes when you update to a branch past the newest tag), so they show
 even when your copy doesn't contain the template's changelog. Older templates with a single `CHANGELOG.md` work too.
+
+It also warns about an app that needs another app the project doesn't have (the admin portal and `email` need each
+other, `backups` needs `tasks`), with the command that adds it: `Warning: admin_portal requires email, which this
+project doesn't have. Add it: django_superapp add-app email`.
 
 ```text
 superapp/apps/admin_portal: v0.0.29 -> v0.0.30
@@ -1250,6 +1260,11 @@ make start-docker
 The folder must be named `admin_portal`: other apps import `superapp.apps.admin_portal`. Its README lists the settings
 and management commands it provides (`list_all_urls_patterns`, `list_all_permissions`, ...).
 
+The admin portal and the [email app](https://github.com/superapp-labs/django-superapp-email) need each other: in
+production the email app's `EMAIL_BACKEND` sends the portal's mail, password-reset links included, and the email
+app's inbox lives in the portal. `add-app admin_portal` adds `superapp/apps/email` first when the project doesn't have
+it (and `add-app email` adds the portal first), and `update` warns when either one is missing.
+
 ## Next
 
 - [Configuration](https://django-superapp.bringes.io/admin-portal/configuration): name, colours and other unfold options.
@@ -1752,9 +1767,9 @@ Install with `pipx install django-superapp`. Every command has `--help`.
 
 | Command | What it does |
 |---|---|
-| `django_superapp new-project DIR [--template URL] [--version V]` | Creates a project in `DIR` from a project template (default: the default project). |
-| `django_superapp add-app NAME [--template URL] [--version V] [--data K=V]` | Creates `superapp/apps/NAME` in the current project: from the shared app's template for a known name (admin_portal, authentication, tasks, ...), otherwise from the new-app template. Prints the app's "After creating this app" checklist, and for an app whose `superapp.yml` says `migrations: project`, that the project creates its migrations (`make makemigrations`). |
-| `django_superapp update [DIR] [--to V]` / `update --all` | Brings a newer template version into the project or app in `DIR` (default: here), then prints the template's changes in between (its `changelog/` files) and their Upgrade notes. `--all` updates the project and every app, one commit each. Needs a clean git tree. Never touches the `migrations/` of an app whose `superapp.yml` says `migrations: project` and says when to run `make makemigrations`; for a `shipped` app with a chain of the project's own it prints the switch steps. |
+| `django_superapp new-project DIR [--template URL] [--version V]` | Creates a project in `DIR` from a project template (default: the default project), then lists an `add-app` command for each app a project starts with, naming the required apps it adds too (`add-app admin_portal` also adds email). |
+| `django_superapp add-app NAME [--template URL] [--version V] [--data K=V]` | Creates `superapp/apps/NAME` in the current project: from the shared app's template for a known name (admin_portal, authentication, tasks, ...), otherwise from the new-app template. First adds the apps it requires that the project doesn't have yet (admin_portal and email need each other, backups needs tasks), and says so. Prints the app's "After creating this app" checklist, and for an app whose `superapp.yml` says `migrations: project`, that the project creates its migrations (`make makemigrations`). |
+| `django_superapp update [DIR] [--to V]` / `update --all` | Brings a newer template version into the project or app in `DIR` (default: here), then prints the template's changes in between (its `changelog/` files) and their Upgrade notes. `--all` updates the project and every app, one commit each. Needs a clean git tree. Never touches the `migrations/` of an app whose `superapp.yml` says `migrations: project` and says when to run `make makemigrations`; for a `shipped` app with a chain of the project's own it prints the switch steps. Warns, without failing, about an app whose required app is missing, with the `add-app` command that adds it. |
 | `django_superapp contribute [DIR]` | Offers your own edits to the app (or project) in `DIR` hunk by hunk (remembering what you keep local), puts the selected ones on a template branch for review in GitHub Desktop, and opens the pull request. `--auto`, `--all`, `--json` / `--apply-hunks` / `--keep-local`, `--forget` / `--reset`. See [Contribute back](https://django-superapp.bringes.io/contribute-back). |
 | `django_superapp docs` | Downloads the latest best practices into the project's `.superapp/docs/`. |
 

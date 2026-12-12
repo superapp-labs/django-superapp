@@ -32,10 +32,12 @@ command's `--help` explains its options with examples.
 ### Add the admin portal and authentication
 
 `add-app` copies an app template into `superapp/apps/<name>`; the name is also the app's Python package. The
-known apps need no template URL:
+known apps need no template URL. The admin portal and the email app need each other: the email app sends the
+platform's mail (password resets included) and shows its inbox in the admin portal. `add-app admin_portal` adds the
+email app first if the project doesn't have it, as `new-project` says:
 
 ```shell
-django_superapp add-app admin_portal
+django_superapp add-app admin_portal     # also adds email
 django_superapp add-app authentication
 ```
 

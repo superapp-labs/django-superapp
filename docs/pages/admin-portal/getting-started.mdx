@@ -22,6 +22,11 @@ make start-docker
 The folder must be named `admin_portal`: other apps import `superapp.apps.admin_portal`. Its README lists the settings
 and management commands it provides (`list_all_urls_patterns`, `list_all_permissions`, ...).
 
+The admin portal and the [email app](https://github.com/superapp-labs/django-superapp-email) need each other: in
+production the email app's `EMAIL_BACKEND` sends the portal's mail, password-reset links included, and the email
+app's inbox lives in the portal. `add-app admin_portal` adds `superapp/apps/email` first when the project doesn't have
+it (and `add-app email` adds the portal first), and `update` warns when either one is missing.
+
 ## Next
 
 - [Configuration](/admin-portal/configuration): name, colours and other unfold options.
